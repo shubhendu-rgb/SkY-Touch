@@ -1,5 +1,9 @@
 package com.example.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.service.SideDeckMedia
+import com.example.service.SideDeckPrefs
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -56,6 +60,25 @@ fun SideDeckTab(
     val context = LocalContext.current
     var showAppPickerDialog by remember { mutableStateOf(false) }
     var miniPreviewExpanded by remember { mutableStateOf(false) }
+    var mediaViewerMode by remember { mutableStateOf(SideDeckPrefs.isMediaViewer(context)) }
+    var mediaColumns by remember { mutableStateOf(SideDeckPrefs.columns(context)) }
+    var showAppNames by remember { mutableStateOf(SideDeckPrefs.showAppNames(context)) }
+    var docFolders by remember { mutableStateOf(SideDeckPrefs.folders(context)) }
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            SideDeckPrefs.saveFolderFromPicker(context, uri)
+            docFolders = SideDeckPrefs.folders(context)
+        }
+    }
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted.values.none { it }) {
+            Toast.makeText(context, "Without photo & video access the media viewer stays empty", Toast.LENGTH_LONG).show()
+        }
+    }
 
     // High performance local state for 60-120fps sliders
     var localConfig by remember(sideDeckConfig) { mutableStateOf(sideDeckConfig) }
@@ -1167,6 +1190,134 @@ fun SideDeckTab(
                                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = MaterialTheme.colorScheme.primary
                             )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Media Viewer mode (part of the system controls area)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Easy Media Viewer", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "Turns the whole deck into a photo & video viewer at double width. Tap to open, hold to select, keep holding and drag to drop into another app.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = mediaViewerMode,
+                            onCheckedChange = { on ->
+                                mediaViewerMode = on
+                                SideDeckPrefs.setMediaViewer(context, on)
+                                if (on && !SideDeckMedia.hasPermission(context)) {
+                                    mediaPermissionLauncher.launch(SideDeckMedia.requiredPermissions())
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("switch_media_viewer")
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Media viewer: 1 or 2 columns
+                    Text("Media viewer columns", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "One big column or two columns of tiles (you can also switch inside the viewer).",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1 to "1 column", 2 to "2 columns").forEach { (count, label) ->
+                            val on = mediaColumns == count
+                            val change = {
+                                mediaColumns = count
+                                SideDeckPrefs.setColumns(context, count)
+                            }
+                            if (on) {
+                                Button(onClick = change, modifier = Modifier.testTag("btn_columns_$count")) { Text(label, fontSize = 12.sp) }
+                            } else {
+                                OutlinedButton(onClick = change, modifier = Modifier.testTag("btn_columns_$count")) { Text(label, fontSize = 12.sp) }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Document folders for the media viewer
+                    Text("Document folders", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Folders shown in the Documents tab of the media viewer. You can also add them from the + button of the deck.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    docFolders.forEach { folder ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                folder.name,
+                                modifier = Modifier.weight(1f).padding(start = 10.dp),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            IconButton(onClick = {
+                                SideDeckPrefs.removeFolder(context, folder.uri)
+                                docFolders = SideDeckPrefs.folders(context)
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove folder")
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { folderPicker.launch(null) },
+                        modifier = Modifier.testTag("btn_add_doc_folder")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add folder", fontSize = 12.sp)
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Show app names under the icons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Show App Names", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "Shows the name under each app icon in the deck (the deck becomes a little wider).",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = showAppNames,
+                            onCheckedChange = {
+                                showAppNames = it
+                                SideDeckPrefs.setShowAppNames(context, it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("switch_show_app_names")
                         )
                     }
 

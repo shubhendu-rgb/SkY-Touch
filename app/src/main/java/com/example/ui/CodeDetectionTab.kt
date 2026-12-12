@@ -82,7 +82,6 @@ fun CodeDetectionTab(
     // Permission state
     var isNotificationAccessGranted by remember { mutableStateOf(false) }
     var isPostNotificationPermissionGranted by remember { mutableStateOf(true) }
-    var isSmsPermissionGranted by remember { mutableStateOf(false) }
 
     fun checkAllPermissions() {
         val enabledPackages = NotificationManagerCompat.getEnabledListenerPackages(context)
@@ -92,7 +91,6 @@ fun CodeDetectionTab(
         } else {
             NotificationManagerCompat.from(context).areNotificationsEnabled()
         }
-        isSmsPermissionGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
     }
 
     val requestPostNotificationLauncher = rememberLauncherForActivityResult(
@@ -100,17 +98,6 @@ fun CodeDetectionTab(
     ) { isGranted ->
         isPostNotificationPermissionGranted = isGranted
         if (isGranted) Toast.makeText(context, "Alerts are now allowed", Toast.LENGTH_SHORT).show()
-    }
-
-    val requestSmsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        isSmsPermissionGranted = isGranted
-        if (isGranted) {
-            Toast.makeText(context, "SMS access allowed", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "SMS access was not allowed, so codes in text messages cannot be found.", Toast.LENGTH_SHORT).show()
-        }
     }
 
     // Re-check when the screen opens and every time the user comes back from system settings
@@ -136,8 +123,7 @@ fun CodeDetectionTab(
     var showClearConfirmDialog by remember { mutableStateOf(false) }
 
     val needsSetup = !isNotificationAccessGranted ||
-        !isPostNotificationPermissionGranted ||
-        (config.detectFromSms && !isSmsPermissionGranted)
+        !isPostNotificationPermissionGranted
 
     Column(
         modifier = modifier
@@ -242,15 +228,6 @@ fun CodeDetectionTab(
                     }
                 }
             )
-            PermissionRow(
-                icon = Icons.Filled.Sms,
-                title = "Read text messages",
-                description = "Lets the app see new SMS messages to find codes in them.",
-                granted = isSmsPermissionGranted,
-                grantLabel = "Allow",
-                modifier = Modifier.testTag("sms_permission_banner"),
-                onGrant = { requestSmsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) }
-            )
             if (needsSetup) {
                 TextButton(
                     onClick = { checkAllPermissions() },
@@ -276,19 +253,6 @@ fun CodeDetectionTab(
                 checked = config.detectFromNotifications,
                 enabled = config.enabled,
                 onCheckedChange = { onConfigChange(config.copy(detectFromNotifications = it)) }
-            )
-            SettingSwitchRow(
-                icon = Icons.Filled.Sms,
-                title = "Text messages (SMS)",
-                description = "Find codes in new SMS messages. Needs SMS access.",
-                checked = config.detectFromSms,
-                enabled = config.enabled,
-                onCheckedChange = {
-                    onConfigChange(config.copy(detectFromSms = it))
-                    if (it && !isSmsPermissionGranted) {
-                        requestSmsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
-                    }
-                }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             SettingSwitchRow(
@@ -649,7 +613,7 @@ fun CodeDetectionTab(
                 value = sandboxInput,
                 onValueChange = { sandboxInput = it },
                 label = { Text("Message to test") },
-                placeholder = { Text("Paste an SMS or notification text here") },
+                placeholder = { Text("Paste a notification text here") },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("sandbox_text_field"),

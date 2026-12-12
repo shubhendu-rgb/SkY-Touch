@@ -24,6 +24,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.DragEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -43,6 +44,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.ImageView
 import android.widget.TextView
@@ -409,7 +411,15 @@ class NotchAccessibilityService : AccessibilityService() {
     @Volatile private var gameSuspended = false
     private var imePackages: Set<String>? = null
 
-    private fun isSuspended(): Boolean = isNightSaverActive() || gameSuspended
+    // Night Battery Saver is per item: each part only stops when the user chose it (see NightItem).
+    private fun notchSuspended(): Boolean =
+        gameSuspended || com.example.util.NightSaver.shouldStop(this, com.example.util.NightItem.NOTCH_GESTURES)
+
+    private fun sideDeckSuspended(): Boolean =
+        gameSuspended || com.example.util.NightSaver.shouldStop(this, com.example.util.NightItem.SIDE_DECK)
+
+    private fun autoClickSuspended(): Boolean =
+        gameSuspended || com.example.util.NightSaver.shouldStop(this, com.example.util.NightItem.AUTO_CLICK)
 
     /** Apps that may show on top of a game without the game being closed (status bar, keyboard...). */
     private fun isIgnorableOverlayPackage(pkg: String): Boolean {
@@ -459,8 +469,9 @@ class NotchAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** True while the accessibility events themselves are switched off by Night Battery Saver. */
     private fun isNightSaverActive(): Boolean =
-        com.example.util.NightSaver.isActive(this)
+        com.example.util.NightSaver.shouldStop(this, com.example.util.NightItem.ACCESSIBILITY_EVENTS)
 
     /** Screen on / time change / settings change: re-check; NightSaver.sync() does the rest when the state flipped. */
     private fun refreshNightSaverState() {
@@ -476,22 +487,30 @@ class NotchAccessibilityService : AccessibilityService() {
         handler.post { applySuspendState() }
     }
 
-    /** Applies "everything stopped" (night or game) or "everything running" to the overlays and events. */
+    /**
+     * Applies the stopped / running state to every part separately: Game Mode stops everything, Night Battery
+     * Saver only stops the parts the user chose (Side Deck, notch gestures, auto click, accessibility events).
+     */
     private fun applySuspendState() {
         handler.post {
             nightSuspended = isNightSaverActive()
-            if (nightSuspended || gameSuspended) {
+            if (autoClickSuspended()) {
                 try { autoClickEngine?.stop(if (gameSuspended) "Game Mode" else "Night Battery Saver") } catch (_: Exception) {}
+            }
+            if (notchSuspended()) {
                 stopContinuousHoldAction()
                 stopInlineSpinner()
                 removeOverlay()
+            } else {
+                updateOverlay()
+            }
+            if (sideDeckSuspended()) {
                 removeSideDeckHandle()
                 closeSideDeckPanel()
             } else {
-                updateOverlay()
                 updateSideDeckHandle()
-                updateOverlayVisibility()
             }
+            updateOverlayVisibility()
             applyEventMask()
         }
     }
@@ -635,7 +654,7 @@ class NotchAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (nightSuspended || gameSuspended) return
+        if (notchSuspended()) return
         updateOverlayVisibility()
     }
 
@@ -1278,8 +1297,8 @@ class NotchAccessibilityService : AccessibilityService() {
         (g.heightDp * density).toInt().coerceAtLeast(24)
 
     private fun updateOverlay() {
-        if (isSuspended()) {
-            // Night Battery Saver: no overlay window while sleeping
+        if (notchSuspended()) {
+            // Night Battery Saver / Game Mode: no overlay window
             removeOverlay()
             return
         }
@@ -1647,6 +1666,12 @@ class NotchAccessibilityService : AccessibilityService() {
             "AUTOCLICK_TOGGLE" -> toggleAutoClick()
             "AUTOCLICK_START" -> autoClickEngine?.start()
             "AUTOCLICK_STOP" -> autoClickEngine?.stop()
+            "WIDGET_PRESET" -> {
+                val extra = action.extraValue
+                serviceScope.launch(Dispatchers.IO) {
+                    com.example.widget.WidgetPresetStore.applyAction(applicationContext, extra)
+                }
+            }
             "WALLPAPER_NEXT" -> cycleWallpaperAction("NEXT")
             "WALLPAPER_PREVIOUS" -> cycleWallpaperAction("PREV")
             "WALLPAPER_RANDOM" -> cycleWallpaperAction("RANDOM")
@@ -1892,7 +1917,7 @@ class NotchAccessibilityService : AccessibilityService() {
                     } else {
                         Toast.makeText(
                             this@NotchAccessibilityService,
-                            "No wallpapers configured in Wallpaper Changer. Please select images or a folder first.",
+                            "No wallpapers selected for this screen in Wallpaper Changer. Add images or a folder for it first.",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -2170,7 +2195,7 @@ class NotchAccessibilityService : AccessibilityService() {
     // ==========================================
 
     private fun updateSideDeckHandle() {
-        if (!sideDeckConfig.enabled || isSuspended()) {
+        if (!sideDeckConfig.enabled || sideDeckSuspended()) {
             removeSideDeckHandle()
             closeSideDeckPanel()
             return
@@ -2344,12 +2369,23 @@ class NotchAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun openSideDeckPanel() {
+    fun openSideDeckPanel(forceViewer: Boolean = false, startTab: Int = SideDeckViewer.TAB_IMAGES) {
         if (sideDeckPanelContainer != null) return
 
         val density = resources.displayMetrics.density
         val isRight = sideDeckConfig.edge.uppercase() != "LEFT"
-        val dockWidth = (64 * density).toInt()
+        // Media Viewer mode turns the deck into big photo / video / document tiles.
+        val mediaMode = forceViewer || SideDeckPrefs.isMediaViewer(this)
+        val showAppNames = SideDeckPrefs.showAppNames(this)
+        val columns = SideDeckPrefs.columns(this)
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val deckEdgePx = (sideDeckConfig.deckEdgeDistanceDp * density).toInt()
+        fun viewerWidth(cols: Int): Int =
+            minOf(((if (cols == 1) 184 else 308) * density).toInt(), screenW - deckEdgePx - (16 * density).toInt())
+        val dockWidth = if (mediaMode) viewerWidth(columns) else ((if (showAppNames) 84 else 64) * density).toInt()
+        // The deck always has the same height; the content inside scrolls.
+        val deckHeight = (screenH * 0.78f).toInt()
 
         val root = FrameLayout(this)
         val windowParams = WindowManager.LayoutParams().apply {
@@ -2385,7 +2421,7 @@ class NotchAccessibilityService : AccessibilityService() {
             setPadding((10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt())
         }
 
-        val dockParams = FrameLayout.LayoutParams(dockWidth, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+        val dockParams = FrameLayout.LayoutParams(dockWidth, deckHeight).apply {
             gravity = (if (isRight) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
             val edgeMargin = (sideDeckConfig.deckEdgeDistanceDp * density).toInt()
             if (isRight) {
@@ -2398,85 +2434,122 @@ class NotchAccessibilityService : AccessibilityService() {
 
         val animatedViews = mutableListOf<View>()
 
-        // 1. Top Quick Action Tools (Circular 42dp x 42dp buttons)
-        if (sideDeckConfig.showSystemTools) {
-            // Screenshot (Crimson/Red / Dynamic Error)
-            val screenshotColor = com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_accent1_500, "#DC2626")
-            val screenshotTool = createDockToolButton(com.example.R.drawable.ic_camera, screenshotColor) {
-                closeSideDeckPanel()
-                handler.postDelayed({
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
-                    } else {
-                        Toast.makeText(this, "Screenshot requires Android 9+", Toast.LENGTH_SHORT).show()
-                    }
-                }, 180)
+        // Content of the deck (tools, apps and the "+" button) lives in ONE scrolling list, so the deck keeps
+        // the same height however many apps or controls are added.
+        val scrollContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        if (!mediaMode) {
+            val deckScroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                addView(scrollContent, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            dock.addView(screenshotTool)
-            animatedViews.add(screenshotTool)
-
-            // Quick Settings / Controls (Vibrant Blue / Dynamic Secondary)
-            val settingsColor = com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_accent2_500, "#2563EB")
-            val settingsTool = createDockToolButton(com.example.R.drawable.ic_settings, settingsColor) {
-                closeSideDeckPanel()
-                performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-            }
-            dock.addView(settingsTool)
-            animatedViews.add(settingsTool)
-
-            // Flashlight (Indigo or Amber if On / Dynamic Primary)
-            val baseFlashColor = com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_accent1_500, "#4F46E5")
-            val flashColor = if (isFlashlightOn) Color.parseColor("#D97706") else baseFlashColor
-            val flashTool = createDockToolButton(com.example.R.drawable.ic_flashlight, flashColor) { view ->
-                toggleFlashlight()
-                (view.background as? GradientDrawable)?.setColor(
-                    if (isFlashlightOn) Color.parseColor("#D97706") else baseFlashColor
-                )
-            }
-            dock.addView(flashTool)
-            animatedViews.add(flashTool)
-
-            // Screen Lock / Home (Dark Slate / Dynamic Neutral)
-            val lockColor = com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_neutral1_800, "#334155")
-            val lockTool = createDockToolButton(com.example.R.drawable.ic_lock, lockColor) {
-                closeSideDeckPanel()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
-                } else {
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                }
-            }
-            dock.addView(lockTool)
-            animatedViews.add(lockTool)
-
-            // Subtle horizontal accent divider separating tools and apps
-            val divider = View(this).apply {
-                val divParams = LinearLayout.LayoutParams((20 * density).toInt(), (1.5f * density).toInt().coerceAtLeast(1)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    topMargin = (4 * density).toInt()
-                    bottomMargin = (10 * density).toInt()
-                }
-                layoutParams = divParams
-                val divBg = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 1f * density
-                    setColor(Color.parseColor("#30FFFFFF"))
-                }
-                background = divBg
-            }
-            dock.addView(divider)
-            animatedViews.add(divider)
+            dock.addView(deckScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
 
-        // 2. Bottom Group (Pinned Apps)
-        if (sideDeckConfig.showShortcutApps) {
+        // 2a. Media Viewer: photos, videos and documents (created first so the Recent Files control can reach it)
+        if (mediaMode) {
+            val sidePad = (20 * density).toInt()
+
+            // System controls in one scrollable strip above the viewer
+            val visibleToolIds = if (sideDeckConfig.showSystemTools) SideDeckPrefs.visibleTools(this) else emptyList()
+            if (visibleToolIds.isNotEmpty()) {
+                val strip = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                visibleToolIds.forEach { id ->
+                    createDeckTool(id, 36, true)?.let { tv ->
+                        (tv.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                            bottomMargin = 0
+                            marginEnd = (8 * density).toInt()
+                        }
+                        strip.addView(tv)
+                        animatedViews.add(tv)
+                    }
+                }
+                dock.addView(
+                    HorizontalScrollView(this).apply {
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        addView(strip)
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (8 * density).toInt()
+                    }
+                )
+            }
+
+            val viewer = SideDeckViewer(
+                context = this,
+                handler = handler,
+                innerWidthPx = dockWidth - sidePad,
+                columns = columns,
+                startTab = startTab,
+                onOpen = { item -> openMediaEntry(item) },
+                onNeedPermission = {
+                    closeSideDeckPanel()
+                    packageManager.getLaunchIntentForPackage(packageName)?.let {
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(it)
+                    }
+                },
+                onAddFolder = { launchFolderPicker() },
+                onDragBegan = { onSideDeckMediaDragBegan(root) },
+                onColumnsToggle = { cols ->
+                    SideDeckPrefs.setColumns(this, cols)
+                    val w = viewerWidth(cols)
+                    dock.layoutParams = (dock.layoutParams as FrameLayout.LayoutParams).apply { width = w }
+                    dock.requestLayout()
+                    sideDeckViewer?.applyLayout(w - sidePad, cols)
+                }
+            )
+            sideDeckViewer = viewer
+            dock.addView(viewer.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            // first tap on the backdrop clears a selection, the next one closes the deck
+            backdrop.setOnClickListener {
+                if (viewer.hasSelection()) viewer.clearSelection() else closeSideDeckPanel()
+            }
+        } else if (sideDeckConfig.showSystemTools) {
+            // 1. Quick action tools (round buttons). Which ones show, and in which order, is set in the "+" edit menu.
+            val visibleToolIds = SideDeckPrefs.visibleTools(this)
+            visibleToolIds.forEach { id ->
+                createDeckTool(id, 42, false)?.let { tv ->
+                    scrollContent.addView(tv)
+                    animatedViews.add(tv)
+                }
+            }
+            if (visibleToolIds.isNotEmpty()) {
+                // Subtle horizontal accent divider separating tools and apps
+                val divider = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (1.5f * density).toInt().coerceAtLeast(1)).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        topMargin = (4 * density).toInt()
+                        bottomMargin = (10 * density).toInt()
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 1f * density
+                        setColor(Color.parseColor("#30FFFFFF"))
+                    }
+                }
+                scrollContent.addView(divider)
+                animatedViews.add(divider)
+            }
+        }
+
+        // 2. Bottom Group (Pinned Apps), scrollable so any number of apps can be reached
+        val appsColumn = scrollContent
+        if (!mediaMode && sideDeckConfig.showShortcutApps) {
             val userPinned = sideDeckConfig.pinnedAppPackages
                 .split(",")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
 
             val targetPackages = if (userPinned.isNotEmpty()) {
-                userPinned.take(5)
+                userPinned
             } else {
                 val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
                 val resolveList = packageManager.queryIntentActivities(intent, 0)
@@ -2516,63 +2589,74 @@ class NotchAccessibilityService : AccessibilityService() {
                     setOnTouchListener(object : View.OnTouchListener {
                         private var initialX = 0f
                         private var initialY = 0f
-                        private var isDragging = false
-                        private var ghostView: ImageView? = null
+                        private var longPressed = false
+                        private var movedFar = false
+                        private var armedHaptic = false
+                        private var ghostView: FrameLayout? = null
+                        private var pressedView: View? = null
                         private val density = resources.displayMetrics.density
                         private val thresholdPx = 65 * density
-                        private val touchSlopPx = 15 * density
-                        private var hasHapticTriggered = false
+                        private val touchSlopPx = 10 * density
+                        private val ghostSize = (64 * density).toInt()
                         private val iconLocation = IntArray(2)
+                        private val svc = this@NotchAccessibilityService
+
+                        // A plain drag does nothing (the list just scrolls). Only HOLD first, then drag.
+                        private val longPressRunnable = Runnable {
+                            val v = pressedView ?: return@Runnable
+                            longPressed = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            vibrateLight()
+                            createGhostView(pkg, initialX, initialY)
+                            v.visibility = View.INVISIBLE
+                        }
 
                         override fun onTouch(v: View, event: MotionEvent): Boolean {
                             when (event.action) {
                                 MotionEvent.ACTION_DOWN -> {
+                                    pressedView = v
                                     initialX = event.rawX
                                     initialY = event.rawY
-                                    isDragging = false
-                                    hasHapticTriggered = false
+                                    longPressed = false
+                                    movedFar = false
+                                    armedHaptic = false
                                     v.getLocationOnScreen(iconLocation)
+                                    svc.handler.postDelayed(longPressRunnable, 350L)
                                     return true
                                 }
                                 MotionEvent.ACTION_MOVE -> {
                                     val dx = event.rawX - initialX
                                     val dy = event.rawY - initialY
-                                    val distance = if (isRight) -dx else dx
-                                    
-                                    if (!isDragging) {
+                                    if (!longPressed) {
                                         if (Math.abs(dx) > touchSlopPx || Math.abs(dy) > touchSlopPx) {
-                                            isDragging = true
-                                            createGhostView(pkg, event.rawX, event.rawY)
-                                            v.visibility = View.INVISIBLE
+                                            movedFar = true
+                                            svc.handler.removeCallbacks(longPressRunnable)
                                         }
+                                        return true
                                     }
-                                    
-                                    if (isDragging) {
-                                        updateGhostPosition(event.rawX, event.rawY)
-                                        if (distance > thresholdPx) {
-                                            if (!hasHapticTriggered) {
-                                                hasHapticTriggered = true
-                                                vibrateLight()
-                                            }
-                                            ghostView?.alpha = 1.0f
-                                        } else {
-                                            hasHapticTriggered = false
-                                            ghostView?.alpha = 0.85f
+                                    updateGhostPosition(event.rawX, event.rawY)
+                                    val distance = if (isRight) -dx else dx
+                                    val ghost = ghostView
+                                    if (distance > thresholdPx) {
+                                        if (!armedHaptic) {
+                                            armedHaptic = true
+                                            vibrateLight()
+                                            ghost?.animate()?.scaleX(1.15f)?.scaleY(1.15f)?.setDuration(100)?.start()
                                         }
+                                    } else if (armedHaptic) {
+                                        armedHaptic = false
+                                        ghost?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(100)?.start()
                                     }
                                     return true
                                 }
                                 MotionEvent.ACTION_UP -> {
+                                    svc.handler.removeCallbacks(longPressRunnable)
+                                    v.parent?.requestDisallowInterceptTouchEvent(false)
                                     val dx = event.rawX - initialX
                                     val distance = if (isRight) -dx else dx
-                                    
-                                    if (isDragging) {
-                                        if (distance > thresholdPx) {
-                                            triggerSplitView(pkg, v)
-                                        } else {
-                                            animateGhostBack(v)
-                                        }
-                                    } else {
+                                    if (longPressed) {
+                                        if (distance > thresholdPx) triggerSplitView(pkg, v) else animateGhostBack(v)
+                                    } else if (!movedFar) {
                                         v.visibility = View.VISIBLE
                                         vibrateFeedback()
                                         closeSideDeckPanel()
@@ -2581,11 +2665,8 @@ class NotchAccessibilityService : AccessibilityService() {
                                     return true
                                 }
                                 MotionEvent.ACTION_CANCEL -> {
-                                    if (isDragging) {
-                                        animateGhostBack(v)
-                                    } else {
-                                        v.visibility = View.VISIBLE
-                                    }
+                                    svc.handler.removeCallbacks(longPressRunnable)
+                                    if (longPressed) animateGhostBack(v) else v.visibility = View.VISIBLE
                                     return true
                                 }
                             }
@@ -2593,44 +2674,54 @@ class NotchAccessibilityService : AccessibilityService() {
                         }
 
                         private fun createGhostView(pkg: String, x: Float, y: Float) {
-                            val ghost = ImageView(this@NotchAccessibilityService).apply {
-                                val iconSize = (40 * density).toInt()
-                                layoutParams = ViewGroup.LayoutParams(iconSize, iconSize)
-                                val appIcon = try { packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
-                                if (appIcon != null) {
-                                    setImageDrawable(appIcon)
-                                } else {
-                                    setImageResource(android.R.drawable.sym_def_app_icon)
-                                }
-                                outlineProvider = object : ViewOutlineProvider() {
-                                    override fun getOutline(view: View, outline: Outline) {
-                                        outline.setRoundRect(0, 0, view.width, view.height, 10f * density)
+                            val appIcon = try { packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
+                            // dynamic colour taken from the app icon itself
+                            val bgColor = SideDeckColors.dominantColor(appIcon)
+                            val iconPx = (40 * density).toInt()
+                            val ghost = FrameLayout(svc).apply {
+                                val bgView = View(svc).apply {
+                                    background = GradientDrawable().apply {
+                                        shape = GradientDrawable.RECTANGLE
+                                        cornerRadius = 20f * density
+                                        setColor(bgColor)
+                                        setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.argb(110, 255, 255, 255))
                                     }
+                                    alpha = 0.95f
                                 }
-                                clipToOutline = true
-                                elevation = 25f * density
-                                scaleX = 1.15f
-                                scaleY = 1.15f
-                                alpha = 0.85f
+                                addView(bgView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                                val iconView = ImageView(svc).apply {
+                                    if (appIcon != null) setImageDrawable(appIcon) else setImageResource(android.R.drawable.sym_def_app_icon)
+                                    outlineProvider = object : ViewOutlineProvider() {
+                                        override fun getOutline(view: View, outline: Outline) {
+                                            outline.setRoundRect(0, 0, view.width, view.height, 10f * density)
+                                        }
+                                    }
+                                    clipToOutline = true
+                                }
+                                addView(iconView, FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER))
+                                scaleX = 0.6f
+                                scaleY = 0.6f
+                                alpha = 0f
                             }
-                            
-                            val size = (40 * density).toInt()
+
                             val params = WindowManager.LayoutParams().apply {
-                                width = size
-                                height = size
+                                width = ghostSize
+                                height = ghostSize
                                 type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
                                 flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                                         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                                 format = PixelFormat.TRANSLUCENT
                                 gravity = Gravity.TOP or Gravity.START
-                                this.x = (x - size / 2).toInt()
-                                this.y = (y - size / 2).toInt()
+                                this.x = (x - ghostSize / 2).toInt()
+                                this.y = (y - ghostSize / 2).toInt()
                             }
-                            
+
                             try {
                                 windowManager.addView(ghost, params)
                                 ghostView = ghost
+                                ghost.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(130)
+                                    .setInterpolator(OvershootInterpolator(1.4f)).start()
                             } catch (e: Exception) {
                                 Log.e(TAG, "Failed to add ghost view", e)
                             }
@@ -2638,38 +2729,33 @@ class NotchAccessibilityService : AccessibilityService() {
 
                         private fun updateGhostPosition(x: Float, y: Float) {
                             val ghost = ghostView ?: return
-                            val size = (40 * density).toInt()
-                            val params = ghost.layoutParams as WindowManager.LayoutParams
-                            params.x = (x - size / 2).toInt()
-                            params.y = (y - size / 2).toInt()
+                            val params = ghost.layoutParams as? WindowManager.LayoutParams ?: return
+                            params.x = (x - ghostSize / 2).toInt()
+                            params.y = (y - ghostSize / 2).toInt()
                             try {
                                 windowManager.updateViewLayout(ghost, params)
                             } catch (_: Exception) {}
                         }
 
                         private fun animateGhostBack(originalView: View) {
-                            val ghost = ghostView ?: return
+                            val ghost = ghostView
+                            if (ghost == null) {
+                                originalView.visibility = View.VISIBLE
+                                return
+                            }
                             val params = ghost.layoutParams as WindowManager.LayoutParams
-                            
                             val startX = params.x.toFloat()
                             val startY = params.y.toFloat()
-                            val targetX = iconLocation[0].toFloat()
-                            val targetY = iconLocation[1].toFloat()
-                            
-                            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                            val targetX = iconLocation[0].toFloat() - (ghostSize - originalView.width) / 2f
+                            val targetY = iconLocation[1].toFloat() - (ghostSize - originalView.height) / 2f
+
+                            ValueAnimator.ofFloat(0f, 1f).apply {
                                 duration = 250L
                                 interpolator = OvershootInterpolator(1.2f)
                                 addUpdateListener { valueAnimator ->
                                     val fraction = valueAnimator.animatedValue as Float
-                                    val currentX = startX + (targetX - startX) * fraction
-                                    val currentY = startY + (targetY - startY) * fraction
-                                    
-                                    params.x = currentX.toInt()
-                                    params.y = currentY.toInt()
-                                    
-                                    ghost.scaleX = 1.15f - (0.15f * fraction)
-                                    ghost.scaleY = 1.15f - (0.15f * fraction)
-                                    
+                                    params.x = (startX + (targetX - startX) * fraction).toInt()
+                                    params.y = (startY + (targetY - startY) * fraction).toInt()
                                     try {
                                         windowManager.updateViewLayout(ghost, params)
                                     } catch (_: Exception) {}
@@ -2680,8 +2766,7 @@ class NotchAccessibilityService : AccessibilityService() {
                                         originalView.visibility = View.VISIBLE
                                     }
                                 })
-                            }
-                            animator.start()
+                            }.start()
                         }
 
                         private fun removeGhost() {
@@ -2709,52 +2794,80 @@ class NotchAccessibilityService : AccessibilityService() {
                             } else {
                                 originalView.visibility = View.VISIBLE
                             }
-                            
+
                             performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
                             closeSideDeckPanel()
-                            
-                            handler.postDelayed({
+
+                            svc.handler.postDelayed({
                                 launchAppInSplitView(pkg)
                             }, 300)
                         }
                     })
                 }
-                dock.addView(appIconView)
-                animatedViews.add(appIconView)
+                if (showAppNames) {
+                    val appLabel = try {
+                        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                    } catch (_: Exception) {
+                        pkg.substringAfterLast('.')
+                    }
+                    (appIconView.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = (2 * density).toInt()
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        addView(appIconView)
+                        addView(TextView(this@NotchAccessibilityService).apply {
+                            text = appLabel
+                            textSize = 9.5f
+                            setTextColor(Color.parseColor("#E6FFFFFF"))
+                            gravity = Gravity.CENTER
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, 0, 0, (8 * density).toInt())
+                            setOnClickListener {
+                                vibrateFeedback()
+                                closeSideDeckPanel()
+                                launchAppInFloatingWindow(pkg)
+                            }
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    }
+                    appsColumn.addView(cell, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    animatedViews.add(cell)
+                } else {
+                    appsColumn.addView(appIconView)
+                    animatedViews.add(appIconView)
+                }
             }
+
         }
 
-        // 3. Bottom Edit Action (Small circular '+' button to open app picker/customizer)
-        val editBtn = TextView(this).apply {
-            text = "+"
-            setTextColor(Color.WHITE)
-            textSize = 18f
-            gravity = Gravity.CENTER
-            val btnSize = (34 * density).toInt()
-            layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = (2 * density).toInt()
-            }
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#232338"))
-            }
-            background = bg
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                vibrateFeedback()
-                closeSideDeckPanel()
-                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 3. Bottom Edit Action ('+'): opens the edit menu (add apps / re-arrange). It never opens the app.
+        if (!mediaMode) {
+            val editBtn = TextView(this).apply {
+                text = "+"
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                gravity = Gravity.CENTER
+                val btnSize = (34 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = (6 * density).toInt()
+                    bottomMargin = (4 * density).toInt()
                 }
-                if (launchIntent != null) {
-                    startActivity(launchIntent)
+                val bg = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#232338"))
+                }
+                background = bg
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    vibrateFeedback()
+                    showSideDeckEditMenu(root)
                 }
             }
+            scrollContent.addView(editBtn)
+            animatedViews.add(editBtn)
         }
-        dock.addView(editBtn)
-        animatedViews.add(editBtn)
 
         sideDeckPanelContainer = root
         try {
@@ -2860,6 +2973,277 @@ class NotchAccessibilityService : AccessibilityService() {
             }
         }
         sideDeckPanelContainer = null
+        sideDeckEditMenuView = null
+        sideDeckViewer = null
+    }
+
+    // ---- Side Deck: system controls, edit menu and media viewer helpers ----
+
+    private var sideDeckEditMenuView: View? = null
+    private var sideDeckViewer: SideDeckViewer? = null
+    private val sideDeckDragSafetyClose = Runnable { endSideDeckMediaDrag() }
+
+    private fun deckToolIcon(id: String): Int = when (id) {
+        SideDeckTools.SCREENSHOT -> com.example.R.drawable.ic_camera
+        SideDeckTools.QUICK_SETTINGS -> com.example.R.drawable.ic_settings
+        SideDeckTools.FLASHLIGHT -> com.example.R.drawable.ic_flashlight
+        SideDeckTools.LOCK -> com.example.R.drawable.ic_lock
+        SideDeckTools.SCREEN_RECORD -> com.example.R.drawable.ic_screen_record
+        SideDeckTools.AUDIO_RECORD -> com.example.R.drawable.ic_mic_record
+        else -> com.example.R.drawable.ic_recent_files
+    }
+
+    private fun deckToolColor(id: String): Int = when (id) {
+        SideDeckTools.SCREENSHOT -> com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_accent1_500, "#DC2626")
+        SideDeckTools.QUICK_SETTINGS -> com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_accent2_500, "#2563EB")
+        SideDeckTools.FLASHLIGHT ->
+            if (isFlashlightOn) Color.parseColor("#D97706")
+            else com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_accent1_500, "#4F46E5")
+        SideDeckTools.LOCK -> com.example.util.ColorHelper.getDynamicColorSafe(this, android.R.color.system_neutral1_800, "#334155")
+        SideDeckTools.SCREEN_RECORD -> Color.parseColor("#E11D48")
+        SideDeckTools.AUDIO_RECORD -> Color.parseColor("#0D9488")
+        else -> Color.parseColor("#7C3AED")
+    }
+
+    /** One round system-control button of the deck. */
+    private fun createDeckTool(id: String, sizeDp: Int, inViewer: Boolean): View? {
+        val icon = deckToolIcon(id)
+        return when (id) {
+            SideDeckTools.SCREENSHOT -> createDockToolButton(icon, deckToolColor(id), sizeDp) {
+                closeSideDeckPanel()
+                handler.postDelayed({
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+                    } else {
+                        Toast.makeText(this, "Screenshot requires Android 9+", Toast.LENGTH_SHORT).show()
+                    }
+                }, 180)
+            }
+            SideDeckTools.QUICK_SETTINGS -> createDockToolButton(icon, deckToolColor(id), sizeDp) {
+                closeSideDeckPanel()
+                performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+            }
+            SideDeckTools.FLASHLIGHT -> createDockToolButton(icon, deckToolColor(id), sizeDp) { view ->
+                toggleFlashlight()
+                (view.background as? GradientDrawable)?.setColor(deckToolColor(SideDeckTools.FLASHLIGHT))
+            }
+            SideDeckTools.LOCK -> createDockToolButton(icon, deckToolColor(id), sizeDp) {
+                closeSideDeckPanel()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                } else {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+            }
+            SideDeckTools.SCREEN_RECORD -> createDockToolButton(icon, deckToolColor(id), sizeDp) {
+                closeSideDeckPanel()
+                handler.postDelayed({ startSystemScreenRecording() }, 300L)
+            }
+            SideDeckTools.AUDIO_RECORD -> createDockToolButton(icon, deckToolColor(id), sizeDp) {
+                closeSideDeckPanel()
+                handler.postDelayed({ startSystemAudioRecorder() }, 250L)
+            }
+            SideDeckTools.RECENT_FILES -> createDockToolButton(icon, deckToolColor(id), sizeDp) {
+                val viewer = sideDeckViewer
+                if (inViewer && viewer != null) {
+                    viewer.showTab(SideDeckViewer.TAB_RECENT)
+                } else {
+                    // open the deck again as the viewer, on its Recent tab
+                    closeSideDeckPanel()
+                    handler.postDelayed({ openSideDeckPanel(true, SideDeckViewer.TAB_RECENT) }, 320L)
+                }
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * Starts the phone's own screen recorder: opens Quick Settings, taps the "Screen record" tile and then the
+     * "Start" button of the system dialog. Needs the Screen record tile on the first page of Quick Settings.
+     */
+    private fun startSystemScreenRecording() {
+        performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        val tileNames = listOf("screen record", "screen recorder", "screen recording", "screenrecord", "record screen", "screen rec")
+        var attempts = 0
+        fun tryTile() {
+            attempts++
+            val node = findNodeByText(tileNames, false)
+            if (node != null && clickNodeOrParent(node)) {
+                handler.postDelayed({ confirmSystemRecordDialog(0) }, 800L)
+            } else if (attempts < 8) {
+                handler.postDelayed({ tryTile() }, 350L)
+            } else {
+                toastOnMain("Screen record tile not found. Add it to the first page of Quick Settings.", true)
+            }
+        }
+        handler.postDelayed({ tryTile() }, 700L)
+    }
+
+    private fun confirmSystemRecordDialog(attempt: Int) {
+        val node = findNodeByText(listOf("start", "start now", "start recording"), true)
+        if (node != null && clickNodeOrParent(node)) return
+        if (attempt < 6) handler.postDelayed({ confirmSystemRecordDialog(attempt + 1) }, 350L)
+    }
+
+    private fun findNodeByText(needles: List<String>, exact: Boolean): AccessibilityNodeInfo? {
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        try {
+            windows?.forEach { w -> w.root?.let { roots.add(it) } }
+        } catch (_: Exception) {}
+        try {
+            rootInActiveWindow?.let { roots.add(it) }
+        } catch (_: Exception) {}
+        for (r in roots) {
+            val found = searchNodeByText(r, needles, exact, 0)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun searchNodeByText(node: AccessibilityNodeInfo?, needles: List<String>, exact: Boolean, depth: Int): AccessibilityNodeInfo? {
+        if (node == null || depth > 30) return null
+        val t = (node.text?.toString() ?: "").lowercase().trim()
+        val d = (node.contentDescription?.toString() ?: "").lowercase().trim()
+        val hit = needles.any { n -> if (exact) (t == n || d == n) else (t.contains(n) || d.contains(n)) }
+        if (hit) return node
+        for (i in 0 until node.childCount) {
+            val r = searchNodeByText(node.getChild(i), needles, exact, depth + 1)
+            if (r != null) return r
+        }
+        return null
+    }
+
+    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+        var n: AccessibilityNodeInfo? = node
+        var hops = 0
+        while (n != null && hops < 6) {
+            if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            n = n.parent
+            hops++
+        }
+        return false
+    }
+
+    /** Opens the phone's own sound recorder app. */
+    private fun startSystemAudioRecorder() {
+        try {
+            startActivity(
+                Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            toastOnMain("No system sound recorder found on this phone", true)
+        }
+    }
+
+    /** Opens the folder picker (an invisible helper screen) so a folder can be added to the Documents view. */
+    private fun launchFolderPicker() {
+        removeSideDeckPanel()
+        restoreSideDeckHandle()
+        try {
+            startActivity(
+                Intent(this, SideDeckFolderPickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not open folder picker", e)
+        }
+    }
+
+    private fun restoreSideDeckHandle() {
+        sideDeckHandleContainer?.visibility = View.VISIBLE
+        sideDeckHandleContainer?.getChildAt(0)?.animate()?.scaleX(1f)?.scaleY(1f)?.alpha(1f)?.setDuration(150)?.start()
+    }
+
+    private fun parsePinnedApps(csv: String): List<String> =
+        csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun showSideDeckEditMenu(root: FrameLayout) {
+        if (sideDeckEditMenuView != null) return
+        val specs = SideDeckTools.ALL.associateWith { id ->
+            ToolRowSpec(id, SideDeckTools.label(id), deckToolIcon(id), deckToolColor(id))
+        }
+        val menu = SideDeckEditMenu(
+            context = this,
+            handler = handler,
+            pinnedStart = parsePinnedApps(sideDeckConfig.pinnedAppPackages),
+            excludePackage = packageName,
+            toolSpecs = specs,
+            toolOrderStart = SideDeckPrefs.toolOrder(this),
+            hiddenStart = SideDeckPrefs.hiddenTools(this),
+            foldersStart = SideDeckPrefs.folders(this),
+            onChanged = { savePinnedApps(it) },
+            onToolsChanged = { order, hidden ->
+                SideDeckPrefs.setToolOrder(this, order)
+                SideDeckPrefs.setHiddenTools(this, hidden)
+            },
+            onAddFolder = { launchFolderPicker() },
+            onRemoveFolder = { SideDeckPrefs.removeFolder(this, it) },
+            onDone = { finalList -> finishSideDeckEdit(finalList) }
+        )
+        val v = menu.view
+        v.alpha = 0f
+        root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        v.animate().alpha(1f).setDuration(150).start()
+        sideDeckEditMenuView = v
+    }
+
+    private fun savePinnedApps(list: List<String>) {
+        val updated = sideDeckConfig.copy(pinnedAppPackages = list.joinToString(","))
+        sideDeckConfig = updated
+        serviceScope.launch {
+            try {
+                repository.updateSideDeckConfig(updated)
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not save pinned apps", e)
+            }
+        }
+    }
+
+    /** Done / tap outside: rebuild the deck so it shows the new list straight away. */
+    private fun finishSideDeckEdit(finalList: List<String>) {
+        savePinnedApps(finalList)
+        removeSideDeckPanel()
+        handler.postDelayed({ if (sideDeckPanelContainer == null && sideDeckConfig.enabled) openSideDeckPanel() }, 40L)
+    }
+
+    private fun openMediaEntry(entry: FileItem) {
+        closeSideDeckPanel()
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(entry.uri, entry.mime)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "No app can open this file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * A drag out of the media viewer started. The panel window is shrunk to 1 pixel so the apps underneath can
+     * receive the drop; when the drag ends the panel is removed.
+     */
+    private fun onSideDeckMediaDragBegan(root: FrameLayout) {
+        val lp = root.layoutParams as? WindowManager.LayoutParams ?: return
+        lp.width = 1
+        lp.height = 1
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.x = 0
+        lp.y = 0
+        try { windowManager.updateViewLayout(root, lp) } catch (_: Exception) {}
+        root.setOnDragListener { _, event ->
+            if (event.action == DragEvent.ACTION_DRAG_ENDED) handler.post { endSideDeckMediaDrag() }
+            true
+        }
+        handler.removeCallbacks(sideDeckDragSafetyClose)
+        handler.postDelayed(sideDeckDragSafetyClose, 60_000L)
+    }
+
+    private fun endSideDeckMediaDrag() {
+        handler.removeCallbacks(sideDeckDragSafetyClose)
+        if (sideDeckPanelContainer == null) return
+        removeSideDeckPanel()
+        restoreSideDeckHandle()
     }
 
     private fun removeSideDeckHandle() {
@@ -2876,11 +3260,12 @@ class NotchAccessibilityService : AccessibilityService() {
     private fun createDockToolButton(
         iconResId: Int,
         bgColor: Int,
+        sizeDp: Int = 42,
         onClick: (View) -> Unit
     ): ImageView {
         val density = resources.displayMetrics.density
-        val btnSize = (42 * density).toInt()
-        val padding = (10 * density).toInt()
+        val btnSize = (sizeDp * density).toInt()
+        val padding = (sizeDp * 10 / 42f * density).toInt()
 
         return ImageView(this).apply {
             setImageResource(iconResId)
@@ -3312,7 +3697,7 @@ class NotchAccessibilityService : AccessibilityService() {
     }
 
     private fun applyOverlayVisibility() {
-        val isExcluded = isForegroundAppExcluded() || isCurrentWindowFullScreen() || !notchMasterEnabled || isSuspended()
+        val isExcluded = isForegroundAppExcluded() || isCurrentWindowFullScreen() || !notchMasterEnabled || notchSuspended()
         isOverlayHidden = isExcluded
         handler.post {
             try {

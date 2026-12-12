@@ -112,7 +112,7 @@ val instructionsList = listOf(
         description = "Finds verification codes (OTPs) in your messages and notifications and makes them easy to copy.",
         steps = listOf(
             "Open 'Code Detector' and switch it on at the top. The 'Setup' section shows what still needs to be allowed.",
-            "Under 'Where to look for codes', choose notifications, text messages (SMS), and whether all apps or only chosen apps are checked.",
+            "Under 'Where to look for codes', choose whether all apps or only chosen apps are checked.",
             "Under 'When a code is found', choose an alert with a Copy button, automatic copying and vibration. The alert appears 2 seconds after the code is found, and only the newest code is shown.",
             "Under 'How codes are recognized', set the code length, allow codes with letters, and add keywords, a message format or a custom pattern if a code is missed.",
             "Use 'Try it' to test a message, then check 'Found codes' for your saved codes. Tap the copy icon to copy one, or the bin icon to delete all."
@@ -189,8 +189,8 @@ val instructionsList = listOf(
         description = "Lowers the battery use of the whole app while you sleep.",
         steps = listOf(
             "Open 'Night Battery Saver' and set the time you go to sleep and the time you wake up.",
-            "Between those times wallpaper changers stop, overlays are removed, Auto Click stops and the live wallpaper freezes.",
-            "Everything returns by itself at the end time."
+            "Under 'What stops at night' switch on only the parts you want stopped: Side Deck, notch gestures, Auto Click, Home / Lock wallpaper changer, live wallpaper auto-change, live wallpaper animation, widget updates and accessibility events. Parts you leave off keep working.",
+            "Everything that was stopped returns by itself at the end time."
         )
     ),
     InstructionItem(

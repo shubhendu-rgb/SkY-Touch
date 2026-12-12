@@ -31,7 +31,7 @@ object WidgetStore {
 
     /** Image files used by any saved layout (so unused imports can be cleaned up). */
     fun referencedImages(context: Context): Set<String> {
-        val out = HashSet<String>()
+        val out = HashSet<String>(WidgetPresetStore.referencedImages(context))
         prefs(context).all.forEach { (k, v) ->
             if (k.startsWith("layout_") && v is String) {
                 runCatching { WidgetJson.decodeFromString<WidgetLayout>(v) }.getOrNull()

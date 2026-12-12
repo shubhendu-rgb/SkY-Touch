@@ -33,7 +33,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.widget.SkyWidgetProvider
 import com.example.widget.WidgetEditorActivity
+import com.example.widget.PresetPreview
 import com.example.widget.WidgetPreviewCanvas
+import com.example.widget.WidgetPresetStore
+import com.example.widget.presetAspect
+import com.example.widget.presetBindingText
 import com.example.widget.WidgetStore
 
 private fun openEditor(context: Context, widgetId: Int?) {
@@ -55,6 +59,9 @@ fun WidgetStudioTab(modifier: Modifier = Modifier) {
         manager.getAppWidgetIds(ComponentName(context, SkyWidgetProvider::class.java)).toList()
     }
     val template = remember(refresh) { WidgetStore.load(context, WidgetStore.TEMPLATE_ID) }
+    val presets = remember(refresh) { WidgetPresetStore.list(context) }
+    val autosaved = remember(refresh) { WidgetPresetStore.autosaved(context) }
+    var presetMenuFor by remember { mutableStateOf<Int?>(null) }
 
     Column(
         modifier = modifier.fillMaxSize().testTag("widget_studio_screen")
@@ -123,6 +130,43 @@ fun WidgetStudioTab(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Widget presets", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Save presets in the widget editor (Presets tab). Swap a widget here in one tap, use a notch " +
+                        "gesture (Widget Presets action), or bind a preset to a wallpaper so it switches by itself.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (presets.isEmpty()) {
+                    Text("No presets yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                presets.forEach { p ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val ratio = presetAspect(p.layout)
+                        PresetPreview(p.layout, Modifier.fillMaxWidth().aspectRatio(ratio))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(presetBindingText(p), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            FilledTonalButton(onClick = {
+                                if (!WidgetPresetStore.applyToAll(context, p.id)) {
+                                    Toast.makeText(context, "Add a widget to your home screen first", Toast.LENGTH_SHORT).show()
+                                }
+                                refresh++
+                            }) { Text("Apply to all") }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Widgets on your home screen", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 if (ids.isEmpty()) {
                     Text(
@@ -140,6 +184,60 @@ fun WidgetStudioTab(modifier: Modifier = Modifier) {
                                 "Widget ${w.toInt()}×${h.toInt()} dp",
                                 Modifier.weight(1f), fontSize = 13.sp
                             )
+                            Box {
+                                OutlinedButton(onClick = { presetMenuFor = id }) {
+                                    Icon(Icons.Filled.Widgets, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Preset")
+                                }
+                                DropdownMenu(expanded = presetMenuFor == id, onDismissRequest = { presetMenuFor = null }) {
+                                    if (presets.isEmpty()) {
+                                        DropdownMenuItem(text = { Text("No presets yet") }, enabled = false, onClick = {})
+                                    }
+                                    presets.forEach { p ->
+                                        DropdownMenuItem(
+                                            text = { Text(p.name) },
+                                            onClick = {
+                                                presetMenuFor = null
+                                                WidgetPresetStore.applyToWidget(context, p.id, id)
+                                                refresh++
+                                            }
+                                        )
+                                    }
+                                    if (autosaved.isNotEmpty()) {
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = { Text("Auto-saved designs", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                            enabled = false,
+                                            onClick = {}
+                                        )
+                                        autosaved.take(5).forEach { d ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(
+                                                            android.text.format.DateUtils.getRelativeTimeSpanString(
+                                                                d.savedAt, System.currentTimeMillis(),
+                                                                android.text.format.DateUtils.MINUTE_IN_MILLIS
+                                                            ).toString(),
+                                                            fontSize = 14.sp
+                                                        )
+                                                        if (d.reason.isNotBlank()) {
+                                                            Text(d.reason, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                },
+                                                onClick = {
+                                                    presetMenuFor = null
+                                                    WidgetPresetStore.applyAutosavedToWidget(context, d.id, id)
+                                                    refresh++
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
                             OutlinedButton(onClick = { openEditor(context, id) }) {
                                 Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))

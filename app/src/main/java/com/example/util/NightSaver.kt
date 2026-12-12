@@ -15,6 +15,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
+ * The parts of the app Night Battery Saver can stop. The user chooses which ones are stopped during the sleeping
+ * window; everything is ON by default so the behaviour of existing installs does not change.
+ */
+enum class NightItem(val key: String, val title: String, val description: String) {
+    SIDE_DECK("side_deck", "Side Deck", "Removes the handle and closes the panel"),
+    NOTCH_GESTURES("notch_gestures", "Notch gesture areas", "Removes every gesture area from the screen"),
+    AUTO_CLICK("auto_click", "Auto Click", "Stops a running auto click"),
+    WALLPAPER_CHANGER("wallpaper_changer", "Home & Lock wallpaper changer", "No timers or wake-ups for the automatic changers"),
+    LIVE_WALLPAPER_CHANGER("live_wallpaper_changer", "Live wallpaper auto-change", "The live wallpaper stops switching by itself"),
+    LIVE_WALLPAPER_ANIMATION("live_wallpaper_animation", "Live wallpaper animation", "Freezes the live wallpaper on one frame"),
+    WIDGET("widget", "Widget updates", "The home screen widget stops refreshing"),
+    ACCESSIBILITY_EVENTS(
+        "accessibility_events", "Accessibility service events",
+        "The service receives no events at all (also pauses Text Assistant and app detection)"
+    )
+}
+
+/**
  * Night Battery Saver controller.
  *
  * While the sleeping window is active the whole app is suspended: wallpaper jobs are cancelled (no more
@@ -45,6 +63,26 @@ object NightSaver {
 
     private fun invalidateCache() { cachedAt = 0L }
 
+    // ---- what the user chose to stop ----
+
+    private fun itemKey(item: NightItem) = "${QuietHours.NIGHT_SAVER}_stop_${item.key}"
+
+    /** True when the user wants [item] stopped during the sleeping window (default: yes). */
+    fun isItemSelected(context: Context, item: NightItem): Boolean =
+        QuietHours.prefs(context).getBoolean(itemKey(item), true)
+
+    fun setItemSelected(context: Context, item: NightItem, selected: Boolean) {
+        QuietHours.prefs(context).edit().putBoolean(itemKey(item), selected).apply()
+    }
+
+    /** The sleeping window is active right now AND the user chose to stop [item]. Use this in every hot path. */
+    fun shouldStop(context: Context, item: NightItem): Boolean =
+        isItemSelected(context, item) && isActive(context)
+
+    /** Milliseconds until the window ends for an [item] that is being stopped, else 0. */
+    fun millisUntilEndFor(context: Context, item: NightItem): Long =
+        if (isItemSelected(context, item)) QuietHours.millisUntilEnd(context, QuietHours.NIGHT_SAVER) else 0L
+
     /**
      * Re-evaluates everything. Call after the user changes the Night Saver settings, at the start / end
      * edge of the window, after boot and after a time change. Safe to call many times.
@@ -69,10 +107,16 @@ object NightSaver {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (active) {
-                    DefaultWallpaperManager.cancelScheduledWork(app)
-                } else if ((wasSuspended || force) && !DefaultWallpaperManager.isPaused(app)) {
-                    // Window ended (or Night Saver was switched off): bring the wallpaper jobs back
+                // Only the wallpaper jobs the user chose to stop are cancelled; the others keep running.
+                if (active && isItemSelected(app, NightItem.WALLPAPER_CHANGER)) {
+                    DefaultWallpaperManager.cancelStaticWork(app)
+                }
+                if (active && isItemSelected(app, NightItem.LIVE_WALLPAPER_CHANGER)) {
+                    DefaultWallpaperManager.cancelLiveWork(app)
+                }
+                if ((force || active != wasSuspended) && !DefaultWallpaperManager.isPaused(app)) {
+                    // The window started / ended or the choices changed: every job re-schedules itself, or
+                    // cancels itself when it is one of the stopped items.
                     DefaultWallpaperManager.rescheduleEnabledWork(app)
                 }
             } catch (e: Exception) {

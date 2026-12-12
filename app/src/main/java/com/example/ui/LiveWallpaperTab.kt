@@ -536,6 +536,7 @@ fun LiveWallpaperTab(
                         0 -> {
                             // Wallpapers & Presets: Unified 3 Defaults + System Wallpapers + Custom Media
                             item { PauseWallpapersCard() }
+                            item { GlobalVideoAudioCard() }
                             item {
                                 UnifiedWallpapersCard(
                                     config = activeConfig,

@@ -140,6 +140,11 @@ class WidgetActionReceiver : BroadcastReceiver() {
             "BRIGHTNESS_DOWN" -> adjustBrightness(context, -8)
             "CUSTOM_BRIGHTNESS" -> setCustomBrightness(context, extraValue?.toIntOrNull() ?: 50)
 
+            "WIDGET_PRESET" -> {
+                val app = context.applicationContext
+                CoroutineScope(Dispatchers.IO).launch { WidgetPresetStore.applyAction(app, extraValue) }
+            }
+
             "WALLPAPER_NEXT" -> cycleWallpaper(context, "NEXT")
             "WALLPAPER_PREVIOUS" -> cycleWallpaper(context, "PREV")
             "WALLPAPER_RANDOM" -> cycleWallpaper(context, "RANDOM")

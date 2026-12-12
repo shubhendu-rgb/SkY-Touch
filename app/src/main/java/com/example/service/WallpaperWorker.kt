@@ -41,7 +41,7 @@ class WallpaperWorker(
             // "Pause from time to time": inside the user's pause window the automatic change is skipped.
             // The schedule below still continues, so changes resume by themselves when the window ends.
             val inPauseWindow = QuietHours.isActiveNow(context, screenType) ||
-                QuietHours.isActiveNow(context, QuietHours.NIGHT_SAVER) ||
+                com.example.util.NightSaver.shouldStop(context, com.example.util.NightItem.WALLPAPER_CHANGER) ||
                 com.example.util.GameMode.isActive()
             if (!inPauseWindow) {
                 val applied = applyAutoChange(context, config)
@@ -496,6 +496,13 @@ class WallpaperWorker(
             cachedFolderTime = 0L
         }
 
+        /** Every picture of the Home wallpaper list (single images + the chosen folder), as the changer sees them. */
+        suspend fun listHomePoolUris(context: Context): List<Uri> = withContext(Dispatchers.IO) {
+            val home = AppDatabase.getDatabase(context).wallpaperConfigDao().getConfig("HOME")
+                ?: return@withContext emptyList<Uri>()
+            collectAllCandidateUris(context, home, null).distinct()
+        }
+
         private fun collectAllCandidateUris(context: Context, config: WallpaperConfigEntity, sourceFilter: String? = null): List<Uri> {
             val candidates = mutableListOf<Uri>()
 
@@ -632,7 +639,9 @@ class WallpaperWorker(
                     val wallpaperManager = WallpaperManager.getInstance(context)
                     val flag = if (config.screenType == "LOCK") WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM
                     val cropHint = Rect(0, 0, bitmap.width, bitmap.height)
-                    wallpaperManager.setBitmap(bitmap, cropHint, false, flag)
+                    val newId = wallpaperManager.setBitmap(bitmap, cropHint, false, flag)
+                    if (flag == WallpaperManager.FLAG_LOCK) TempLockWallpaper.noteLockApplied(context, bitmap, newId)
+                    else com.example.widget.WidgetPresetStore.onWallpaperApplied(context, selectedUri)
                     Log.i("WallpaperWorker", "Applied wallpaper for ${config.screenType} (align=${config.cropAlignment}, scroll=$isScroll) from $selectedUri")
                     return@withContext true
                 }
@@ -704,10 +713,13 @@ class WallpaperWorker(
 
                 var appliedAny = false
                 for (config in screens) {
-                    val ownPool = if (config.screenType == "LOCK") lockPool else homePool
-                    val otherPool = if (config.screenType == "LOCK") homePool else lockPool
-                    val pool = ownPool.ifEmpty { otherPool }
-                    if (pool.isEmpty()) continue
+                    // Each screen only ever uses ITS OWN pictures / folder. A screen with nothing selected is
+                    // skipped (it must never borrow the other screen's wallpapers).
+                    val pool = if (config.screenType == "LOCK") lockPool else homePool
+                    if (pool.isEmpty()) {
+                        Log.w("WallpaperWorker", "applyRule($trigger): no pictures selected for ${config.screenType}, skipped")
+                        continue
+                    }
                     val uri = pickUri(prefs, "idx_${config.screenType}_$filterKey", pool, effectiveDirection)
                     if (applyUriToConfigs(context, uri, listOf(config))) appliedAny = true
                 }
@@ -770,21 +782,28 @@ class WallpaperWorker(
             if (configs.size > 1 && configs.all { sameLook(it, first) }) {
                 val bitmap = process(first) ?: return false
                 val cropHint = Rect(0, 0, bitmap.width, bitmap.height)
-                wallpaperManager.setBitmap(
+                val newId = wallpaperManager.setBitmap(
                     bitmap, cropHint, false,
                     WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
                 )
+                TempLockWallpaper.noteLockApplied(context, bitmap, newId)
+                com.example.widget.WidgetPresetStore.onWallpaperApplied(context, uri)
                 return true
             }
 
             var ok = false
+            var homeApplied = false
             for (config in configs) {
                 val bitmap = process(config) ?: continue
                 val flag = if (config.screenType == "LOCK") WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM
                 val cropHint = Rect(0, 0, bitmap.width, bitmap.height)
-                wallpaperManager.setBitmap(bitmap, cropHint, false, flag)
+                val newId = wallpaperManager.setBitmap(bitmap, cropHint, false, flag)
+                if (flag == WallpaperManager.FLAG_LOCK) TempLockWallpaper.noteLockApplied(context, bitmap, newId)
+                else homeApplied = true
                 ok = true
             }
+            // Widget presets bound to this wallpaper take over (home screen only, that is where widgets live)
+            if (homeApplied) com.example.widget.WidgetPresetStore.onWallpaperApplied(context, uri)
             return ok
         }
 
@@ -816,7 +835,9 @@ class WallpaperWorker(
                     val wallpaperManager = WallpaperManager.getInstance(context)
                     val flag = if (config.screenType == "LOCK") WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM
                     val cropHint = Rect(0, 0, bitmap.width, bitmap.height)
-                    wallpaperManager.setBitmap(bitmap, cropHint, false, flag)
+                    val newId = wallpaperManager.setBitmap(bitmap, cropHint, false, flag)
+                    if (flag == WallpaperManager.FLAG_LOCK) TempLockWallpaper.noteLockApplied(context, bitmap, newId)
+                    else com.example.widget.WidgetPresetStore.onWallpaperApplied(context, uri)
                     Log.i("WallpaperWorker", "Successfully applied specific wallpaper for ${config.screenType} with blur=${config.blurRadius}")
                     return@withContext true
                 }
@@ -835,7 +856,7 @@ class WallpaperWorker(
             // (NightSaver / DefaultWallpaperManager.resumeAll bring it back when it is allowed again).
             if (!config.isEnabled ||
                 DefaultWallpaperManager.isPaused(context) ||
-                com.example.util.NightSaver.isActive(context)
+                com.example.util.NightSaver.shouldStop(context, com.example.util.NightItem.WALLPAPER_CHANGER)
             ) {
                 workManager.cancelUniqueWork(workName)
                 return
@@ -881,7 +902,7 @@ class WallpaperWorker(
                     val intervalMs = TimeUnit.MINUTES.toMillis(config.intervalMinutes.toLong())
                     val pauseLeftMs = maxOf(
                         QuietHours.millisUntilEnd(context, config.screenType),
-                        QuietHours.millisUntilEnd(context, QuietHours.NIGHT_SAVER)
+                        com.example.util.NightSaver.millisUntilEndFor(context, com.example.util.NightItem.WALLPAPER_CHANGER)
                     )
                     val request = OneTimeWorkRequestBuilder<WallpaperWorker>()
                         .setInitialDelay(maxOf(intervalMs, pauseLeftMs), TimeUnit.MILLISECONDS)

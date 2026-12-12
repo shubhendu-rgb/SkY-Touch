@@ -1270,7 +1270,7 @@ class AutoClickOverlay(
             setOnClickListener {
                 scope.launch {
                     repository.updateAutoClickPoint(
-                        point.copy(
+                        latestPoint(point).copy(
                             delayAfterMs = currentDelay,
                             gestureType = selectedType
                         )
@@ -1616,6 +1616,39 @@ class AutoClickOverlay(
         syncPointMarkers()
     }
 
+    /**
+     * The marker touch listeners are created once, so the `point` they captured goes stale as soon as the
+     * partner marker is moved. Saving that stale copy wrote the OLD position of the partner back to the
+     * database (the partner jumped), so every save starts from the newest stored row instead.
+     */
+    private fun latestPoint(point: AutoClickPointEntity): AutoClickPointEntity =
+        points.firstOrNull { it.id == point.id } ?: point
+
+    /** Centre of a marker view in screen pixels, read from where it really is right now. */
+    private fun markerCenter(view: View?): Pair<Int, Int>? {
+        val lp = view?.layoutParams as? WindowManager.LayoutParams ?: return null
+        return Pair(lp.x + lp.width / 2, lp.y + lp.height / 2)
+    }
+
+    /**
+     * Saves BOTH ends of a swipe from where their markers are on screen, so moving one end can never move
+     * the other one. [moved] says which marker the user just dragged.
+     */
+    private fun saveSwipeEnds(point: AutoClickPointEntity, moved: View, movedIsEnd: Boolean) {
+        val latest = latestPoint(point)
+        val movedPos = markerCenter(moved) ?: return
+        val startView = if (movedIsEnd) pointMarkers[point.id] else moved
+        val endView = if (movedIsEnd) moved else swipeEndMarkers[point.id]
+        val start = markerCenter(startView) ?: Pair(latest.xPx, latest.yPx)
+        val end = markerCenter(endView) ?: Pair(latest.endXPx, latest.endYPx)
+        val updated = if (movedIsEnd) {
+            latest.copy(xPx = start.first, yPx = start.second, endXPx = movedPos.first, endYPx = movedPos.second)
+        } else {
+            latest.copy(xPx = movedPos.first, yPx = movedPos.second, endXPx = end.first, endYPx = end.second)
+        }
+        scope.launch { repository.updateAutoClickPoint(updated) }
+    }
+
     private fun syncPointMarkers() {
         if (isDeviceLockedOrScreenOff() || !config.isMenuVisible || !config.showPointMarkers) {
             removeMarkers()
@@ -1779,11 +1812,18 @@ class AutoClickOverlay(
                                 MotionEvent.ACTION_UP -> {
                                     v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start()
                                     if (isClick) {
-                                        showTargetConfigOverlay(point, startNumber, isSwipe, pairLabel)
+                                        val live = (v as? TargetMarkerView)?.pointNumber ?: startNumber
+                                        showTargetConfigOverlay(
+                                            latestPoint(point), live, isSwipe,
+                                            if (isSwipe) "$live:${live + 1}" else ""
+                                        )
+                                    } else if (swipeEndMarkers.containsKey(point.id)) {
+                                        saveSwipeEnds(point, v, movedIsEnd = false)
                                     } else {
+                                        val latest = latestPoint(point)
                                         scope.launch {
                                             repository.updateAutoClickPoint(
-                                                point.copy(xPx = lp.x + halfSize, yPx = lp.y + halfSize)
+                                                latest.copy(xPx = lp.x + lp.width / 2, yPx = lp.y + lp.height / 2)
                                             )
                                         }
                                     }
@@ -1900,13 +1940,12 @@ class AutoClickOverlay(
                                     MotionEvent.ACTION_UP -> {
                                         v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start()
                                         if (isClick) {
-                                            showTargetConfigOverlay(point, endNumber, true, pairLabel)
+                                            val live = (v as? TargetMarkerView)?.pointNumber ?: endNumber
+                                            showTargetConfigOverlay(
+                                                latestPoint(point), live, true, "${live - 1}:$live"
+                                            )
                                         } else {
-                                            scope.launch {
-                                                repository.updateAutoClickPoint(
-                                                    point.copy(endXPx = lp.x + halfSize, endYPx = lp.y + halfSize)
-                                                )
-                                            }
+                                            saveSwipeEnds(point, v, movedIsEnd = true)
                                         }
                                         true
                                     }

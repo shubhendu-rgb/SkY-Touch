@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
-/** What a component shows. Every type except BACKGROUND is drawn as auto-fitted text. */
+/** What a component shows. TIME, AMPM, DATE, WEEKDAY, BATTERY and TEXT are drawn as auto-fitted text; the rest are graphics. */
 @Serializable
 enum class ComponentType(val label: String) {
     BACKGROUND("Background"),
@@ -14,7 +14,10 @@ enum class ComponentType(val label: String) {
     WEEKDAY("Weekday"),
     BATTERY("Battery"),
     TEXT("Custom text"),
-    IMAGE("Image")
+    IMAGE("Image"),
+    SHAPE("Shape"),
+    BAR("Progress bar"),
+    RING("Progress ring")
 }
 
 /** Material 3 colour roles. At draw time they are read from the wallpaper-derived system palette (Android 12+). */
@@ -55,6 +58,15 @@ enum class TextAlignment(val label: String) { START("Left"), CENTER("Center"), E
 @Serializable
 enum class DynTheme(val label: String) { SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark") }
 
+@Serializable
+enum class ShapeKind(val label: String) { RECT("Rectangle"), OVAL("Oval / circle") }
+
+@Serializable
+enum class GradientKind(val label: String) { LINEAR("Linear"), RADIAL("Radial"), SWEEP("Sweep") }
+
+@Serializable
+enum class ProgressSource(val label: String) { BATTERY("Battery level"), MANUAL("Fixed value") }
+
 /** Either a fixed ARGB colour or a dynamic Material role. [alpha] (0..1) applies to both. */
 @Serializable
 data class ColorSpec(
@@ -68,6 +80,36 @@ data class ColorSpec(
         fun dyn(role: DynRole, alpha: Float = 1f) = ColorSpec(true, 0xFFFFFFFF.toInt(), role, alpha)
     }
 }
+
+/**
+ * Two-colour gradient. The start colour is the component's own colour; [end] is the second colour.
+ * [angleDeg]: 0 = left to right, 90 = top to bottom (linear), rotation for sweep.
+ */
+@Serializable
+data class GradientSpec(
+    val enabled: Boolean = false,
+    val kind: GradientKind = GradientKind.LINEAR,
+    val end: ColorSpec = ColorSpec.fixed(0xFF8B5CF6.toInt()),
+    val angleDeg: Float = 90f
+)
+
+/** Drop shadow. With zero offset it becomes a glow. */
+@Serializable
+data class ShadowSpec(
+    val enabled: Boolean = false,
+    val color: ColorSpec = ColorSpec.fixed(0xFF000000.toInt(), 0.5f),
+    val radiusDp: Float = 6f,
+    val dxDp: Float = 0f,
+    val dyDp: Float = 2f
+)
+
+/** Text outline, or the border of a background / shape. */
+@Serializable
+data class OutlineSpec(
+    val enabled: Boolean = false,
+    val color: ColorSpec = ColorSpec.fixed(0xFFFFFFFF.toInt()),
+    val widthDp: Float = 1.5f
+)
 
 /** Click action attached to a widget component or the entire widget container. */
 @Serializable
@@ -110,7 +152,31 @@ data class WidgetComponent(
     /** Paint the image in the component's colour (good for single-colour icons + Material You). */
     val tintImage: Boolean = false,
     /** Click action when this component is tapped on the home screen. */
-    val clickAction: WidgetClickAction = WidgetClickAction()
+    val clickAction: WidgetClickAction = WidgetClickAction(),
+    /** Gradient for text, background, shape, bar fill and ring. */
+    val gradient: GradientSpec = GradientSpec(),
+    /** Shadow / glow for text, shapes, bars and rings. */
+    val shadow: ShadowSpec = ShadowSpec(),
+    /** Text outline, or border for background / shape. */
+    val outline: OutlineSpec = OutlineSpec(),
+    /** Extra space between letters, in em (0.1 = 10% of the font size). */
+    val letterSpacing: Float = 0f,
+    /** SHAPE only. */
+    val shape: ShapeKind = ShapeKind.RECT,
+    /** BAR / RING: where the progress comes from. */
+    val progressSource: ProgressSource = ProgressSource.BATTERY,
+    /** BAR / RING with a fixed value (0..1). */
+    val progress: Float = 0.7f,
+    /** RING thickness in dp. */
+    val thicknessDp: Float = 8f,
+    /** BAR / RING: round ends. */
+    val roundCaps: Boolean = true,
+    /** RING start angle in degrees (-90 = top) and total sweep (360 = full circle, 270 = gauge). */
+    val arcStartDeg: Float = -90f,
+    val arcSweepDeg: Float = 360f,
+    /** BAR / RING: the unfilled part behind the progress. */
+    val showTrack: Boolean = true,
+    val trackColor: ColorSpec = ColorSpec.dyn(DynRole.ON_SURFACE, 0.15f)
 )
 
 @Serializable
@@ -175,6 +241,19 @@ object DefaultLayouts {
         ComponentType.IMAGE -> WidgetComponent(
             type = type, x = 0.72f, y = 0.08f, w = 0.22f, h = 0.4f,
             color = ColorSpec.fixed(0xFFFFFFFF.toInt()), cornerDp = 12f
+        )
+        ComponentType.SHAPE -> WidgetComponent(
+            type = type, x = 0.1f, y = 0.1f, w = 0.3f, h = 0.5f,
+            color = ColorSpec.dyn(DynRole.PRIMARY_CONTAINER), cornerDp = 16f
+        )
+        ComponentType.BAR -> WidgetComponent(
+            type = type, x = 0.1f, y = 0.82f, w = 0.8f, h = 0.08f,
+            color = ColorSpec.dyn(DynRole.PRIMARY)
+        )
+        // 0.26 x 0.59 of the default 4x2 widget is a square of about 65 dp
+        ComponentType.RING -> WidgetComponent(
+            type = type, x = 0.1f, y = 0.2f, w = 0.26f, h = 0.59f,
+            color = ColorSpec.dyn(DynRole.PRIMARY), thicknessDp = 7f
         )
     }
 }

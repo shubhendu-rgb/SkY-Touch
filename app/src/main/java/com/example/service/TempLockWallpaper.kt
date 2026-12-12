@@ -39,6 +39,39 @@ object TempLockWallpaper {
     private const val MODE_CLEAR = "CLEAR"
     private const val MODE_FILE = "FILE"
 
+    // Snapshot of the lock picture this app applied last (see noteLockApplied)
+    private const val SNAP_PREFS = "last_applied_lock"
+    private const val KEY_SNAP_ID = "snapshot_wallpaper_id"
+    private const val KEY_RESTORE_IS_SNAPSHOT = "restore_is_snapshot"
+
+    private fun snapFile(context: Context) =
+        File(File(context.filesDir, "temp_lock_backup").apply { mkdirs() }, "last_applied_lock.jpg")
+
+    private fun snapPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences(SNAP_PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * Call right after this app puts [bitmap] on the lock screen. Android won't let an app without "All files access"
+     * read the current lock wallpaper back, so the app keeps its own copy of what it applied, together with the
+     * wallpaper id Android gave it. Before a temporary change the id is compared with the current one: if they match,
+     * nobody changed the lock screen in between and the copy is exactly what has to come back.
+     * [wallpaperId] is the value returned by WallpaperManager.setBitmap (0 = failed).
+     */
+    fun noteLockApplied(context: Context, bitmap: android.graphics.Bitmap, wallpaperId: Int) {
+        if (wallpaperId <= 0) return
+        try {
+            val file = snapFile(context)
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+            if (file.exists()) file.delete()
+            if (tmp.renameTo(file)) {
+                snapPrefs(context).edit().putInt(KEY_SNAP_ID, wallpaperId).commit()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not keep a copy of the applied lock wallpaper: ${e.message}")
+        }
+    }
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -89,11 +122,26 @@ object TempLockWallpaper {
         val backup = File(dir, "previous_lock.img")
         backup.delete()
 
-        // 1. The lock screen follows the home wallpaper (no own lock wallpaper): going back = clear it
         val lockId = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) wm.getWallpaperId(WallpaperManager.FLAG_LOCK) else -1
         } catch (_: Exception) { 0 }
+
+        // 0. The lock screen is still exactly what this app applied last: use the copy it kept.
+        //    (Works without any storage permission, and is checked with the wallpaper id so it can't be stale.)
+        val snap = snapFile(context)
+        val snapId = snapPrefs(context).getInt(KEY_SNAP_ID, 0)
+        if (lockId > 0 && lockId == snapId && snap.exists() && snap.length() > 0 && isDecodable(snap)) {
+            Log.i(TAG, "Going back will use the copy of the last applied lock wallpaper (id=$lockId)")
+            prefs(context).edit()
+                .putString(KEY_MODE, MODE_FILE).putString(KEY_FILE, snap.absolutePath)
+                .putBoolean(KEY_RESTORE_IS_SNAPSHOT, true).commit()
+            return true
+        }
+        prefs(context).edit().remove(KEY_RESTORE_IS_SNAPSHOT).commit()
+
+        // 1. The lock screen follows the home wallpaper (no own lock wallpaper): going back = clear it
         if (lockId < 0) {
+            Log.i(TAG, "Going back will clear the lock wallpaper (it follows Home)")
             prefs(context).edit().putString(KEY_MODE, MODE_CLEAR).remove(KEY_FILE).commit()
             return true
         }
@@ -120,6 +168,7 @@ object TempLockWallpaper {
         // 3. The default Lock picture from the wallpaper settings
         val default = DefaultWallpaperManager.getDefaultFile(context, DefaultWallpaperManager.LOCK)
         if (default != null) {
+            Log.w(TAG, "Current lock wallpaper can't be read: going back will use the default Lock picture")
             prefs(context).edit().putString(KEY_MODE, MODE_FILE).putString(KEY_FILE, default.absolutePath).commit()
             return true
         }
@@ -184,7 +233,12 @@ object TempLockWallpaper {
                 if (file != null && file.exists()) {
                     val bitmap = BitmapFactory.decodeFile(file.absolutePath)
                     if (bitmap != null) {
-                        wm.setBitmap(bitmap, null, false, WallpaperManager.FLAG_LOCK)
+                        val newId = wm.setBitmap(bitmap, null, false, WallpaperManager.FLAG_LOCK)
+                        // Restoring gives the lock screen a new wallpaper id: keep the copy valid for the next time
+                        if (p.getBoolean(KEY_RESTORE_IS_SNAPSHOT, false) && newId > 0) {
+                            snapPrefs(app).edit().putInt(KEY_SNAP_ID, newId).commit()
+                        }
+                        Log.i(TAG, "Lock wallpaper restored from ${file.name}")
                     } else {
                         clearLock(wm)
                     }
@@ -197,7 +251,7 @@ object TempLockWallpaper {
         } catch (e: Exception) {
             Log.e(TAG, "Restoring the lock wallpaper failed: ${e.message}", e)
         } finally {
-            p.edit().remove(KEY_RESTORE_AT).remove(KEY_MODE).remove(KEY_FILE).commit()
+            p.edit().remove(KEY_RESTORE_AT).remove(KEY_MODE).remove(KEY_FILE).remove(KEY_RESTORE_IS_SNAPSHOT).commit()
             try { WorkManager.getInstance(app).cancelUniqueWork(WORK_NAME) } catch (_: Exception) {}
         }
     }

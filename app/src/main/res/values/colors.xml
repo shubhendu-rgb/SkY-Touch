@@ -8,4 +8,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="notification_icon_tint">#FF1F1F1F</color>
+    <color name="ic_launcher_background">#FF2D2D35</color>
 </resources>

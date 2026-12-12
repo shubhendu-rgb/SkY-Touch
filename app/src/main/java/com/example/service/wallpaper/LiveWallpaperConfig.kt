@@ -230,6 +230,11 @@ object LiveWallpaperManager {
 
     fun saveActiveConfig(context: Context, config: LiveWallpaperConfig) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        // Which live wallpaper was active before? (settings tweaks of the same wallpaper must not switch widgets)
+        val previousKey: String? = try {
+            prefs.getString(KEY_ACTIVE_CONFIG, null)?.takeIf { it.isNotEmpty() }
+                ?.let { com.example.widget.WidgetPresetStore.liveUri(LiveWallpaperConfig.fromJsonObject(JSONObject(it))) }
+        } catch (_: Exception) { null }
         prefs.edit()
             .putString(KEY_ACTIVE_CONFIG, config.toJsonObject().toString())
             .commit()
@@ -249,6 +254,11 @@ object LiveWallpaperManager {
             }
             context.sendBroadcast(intent)
         } catch (_: Exception) {}
+
+        // Widget presets bound to this live wallpaper take over
+        if (previousKey != com.example.widget.WidgetPresetStore.liveUri(config)) {
+            com.example.widget.WidgetPresetStore.onLiveWallpaperChanged(context, config)
+        }
     }
 
     fun getSavedList(context: Context): List<LiveWallpaperConfig> {

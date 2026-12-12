@@ -97,7 +97,8 @@ object DefaultWallpaperManager {
             val homeCrop = Rect(0, 0, homeBitmap.width, homeBitmap.height)
             val lockCrop = Rect(0, 0, lockBitmap.width, lockBitmap.height)
             wm.setBitmap(homeBitmap, homeCrop, false, WallpaperManager.FLAG_SYSTEM)
-            wm.setBitmap(lockBitmap, lockCrop, false, WallpaperManager.FLAG_LOCK)
+            val lockId = wm.setBitmap(lockBitmap, lockCrop, false, WallpaperManager.FLAG_LOCK)
+            com.example.service.TempLockWallpaper.noteLockApplied(context, lockBitmap, lockId)
 
             cancelScheduledWork(context)
             true
@@ -106,6 +107,20 @@ object DefaultWallpaperManager {
             setPaused(context, false)
             false
         }
+    }
+
+    fun cancelStaticWork(context: Context) {
+        try {
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork("AutoWallpaperWork_HOME")
+            workManager.cancelUniqueWork("AutoWallpaperWork_LOCK")
+        } catch (_: Exception) {}
+    }
+
+    fun cancelLiveWork(context: Context) {
+        try {
+            WorkManager.getInstance(context).cancelUniqueWork(LiveWallpaperWorker.WORK_NAME)
+        } catch (_: Exception) {}
     }
 
     fun cancelScheduledWork(context: Context) {

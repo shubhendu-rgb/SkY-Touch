@@ -16,7 +16,7 @@ data class NotchConfigEntity(
     val showVisualOverlay: Boolean = true,
     val overlayColorHex: String = "#FF000000", // Hex color
     val overlayOpacity: Float = 0.8f,
-    val disableInFullScreen: Boolean = false
+    val disableInFullScreen: Boolean = true
 )
 
 @Entity(tableName = "gesture_actions")
@@ -59,7 +59,7 @@ data class SideDeckConfigEntity(
 @Entity(tableName = "code_detection_config")
 data class CodeDetectionConfigEntity(
     @PrimaryKey val id: Int = 1,
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
     val showNotification: Boolean = true,
     val autoCopyToClipboard: Boolean = true,
     val hapticFeedback: Boolean = true,
@@ -89,7 +89,7 @@ data class DetectedCodeEntity(
 @Entity(tableName = "text_assistant_config")
 data class TextAssistantConfigEntity(
     @PrimaryKey val id: Int = 1,
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
     val apiKey: String = "", // User provided Gemini API key
     val modelName: String = "gemini-3.5-flash", // Selected Gemini model
     val triggerPrefix: String = "?", // e.g. '?', '!', '/', '#'

@@ -5,7 +5,7 @@ import com.example.service.NotchAccessibilityService
 
 /**
  * Game Mode: while one of the games chosen by the user is on screen, the whole app stands still
- * (overlays removed, Auto Click stopped, notification / SMS listeners and wallpaper changes skipped,
+ * (overlays removed, Auto Click stopped, notification listener and wallpaper changes skipped,
  * accessibility events reduced to the bare minimum needed to notice when the game is closed).
  * Everything comes back by itself when another app or the home screen is opened.
  */

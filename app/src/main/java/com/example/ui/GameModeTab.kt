@@ -76,7 +76,7 @@ fun GameModeTab(modifier: Modifier = Modifier) {
                         Text("Game Mode", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "When a game you choose below is open, this app stops everything: overlays, gestures, " +
-                                "Auto Click, notification and SMS detection and wallpaper changes. It all restarts " +
+                                "Auto Click, notification detection and wallpaper changes. It all restarts " +
                                 "by itself when you leave the game.",
                             fontSize = 11.sp,
                             lineHeight = 16.sp,

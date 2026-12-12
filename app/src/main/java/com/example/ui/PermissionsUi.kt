@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -134,18 +133,6 @@ fun readAppPermissions(context: Context): List<AppPermission> {
             usedFor = "Code Detector, recordings, background features",
             required = false,
             granted = notificationsGranted
-        )
-    )
-
-    list.add(
-        AppPermission(
-            id = "RECEIVE_SMS",
-            title = "Receive SMS",
-            icon = Icons.Filled.Sms,
-            why = "Lets the app notice verification codes in incoming text messages the moment they arrive.",
-            usedFor = "Code Detector",
-            required = false,
-            granted = runtimeGranted(context, Manifest.permission.RECEIVE_SMS)
         )
     )
 
@@ -302,7 +289,6 @@ fun PermissionsSheet(permissions: List<AppPermission>, onDismiss: () -> Unit) {
 
     fun grant(id: String) {
         val runtimePermission = when (id) {
-            "RECEIVE_SMS" -> Manifest.permission.RECEIVE_SMS
             "CAMERA" -> Manifest.permission.CAMERA
             "CALL_PHONE" -> Manifest.permission.CALL_PHONE
             "BLUETOOTH_CONNECT" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Manifest.permission.BLUETOOTH_CONNECT else null

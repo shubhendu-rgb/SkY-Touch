@@ -5,4 +5,10 @@
     <string name="live_wallpaper_description">Dynamic GIF and video live wallpaper with rotation, crop and custom color filters.</string>
     <string name="sky_widget_title">SkY Touch Widget</string>
     <string name="sky_widget_description">Fully customisable clock widget: move and resize every part, change colours, use Material You colours.</string>
+    <string name="todo_widget_title">SkY To-Do</string>
+    <string name="todo_widget_description">Transparent to-do list: see, add and tick off tasks right from the home screen.</string>
+    <string name="todo_widget_add">Add task</string>
+    <string name="todo_widget_empty">All done 🎉</string>
+    <string name="todo_widget_empty_short">All done</string>
+    <string name="todo_widget_complete">Mark task as done</string>
 </resources>

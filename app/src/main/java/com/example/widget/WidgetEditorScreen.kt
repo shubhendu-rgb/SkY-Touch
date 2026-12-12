@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -71,9 +73,20 @@ private fun ComponentType.icon() = when (this) {
     ComponentType.BATTERY -> Icons.Default.BatteryFull
     ComponentType.TEXT -> Icons.Default.TextFields
     ComponentType.IMAGE -> Icons.Default.Image
+    ComponentType.SHAPE -> Icons.Default.Category
+    ComponentType.BAR -> Icons.Default.LinearScale
+    ComponentType.RING -> Icons.Default.DonutLarge
 }
 
-private val ComponentType.isText get() = this != ComponentType.BACKGROUND && this != ComponentType.IMAGE
+/** Drawn as text (font, size, alignment). The others are graphics. */
+private val ComponentType.isText get() = when (this) {
+    ComponentType.TIME, ComponentType.AMPM, ComponentType.DATE, ComponentType.WEEKDAY,
+    ComponentType.BATTERY, ComponentType.TEXT -> true
+    else -> false
+}
+
+private val ComponentType.supportsOutline get() = isText || this == ComponentType.BACKGROUND || this == ComponentType.SHAPE
+private val ComponentType.supportsShadow get() = this != ComponentType.BACKGROUND && this != ComponentType.IMAGE
 
 /** Live preview of a layout, painted by the same renderer as the home-screen widget. */
 @Composable
@@ -85,11 +98,13 @@ fun WidgetPreviewCanvas(layout: WidgetLayout, widthDp: Float, heightDp: Float, m
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
         val dpScale = density.density * (maxWidth.value / widthDp)
-        Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { c ->
-                WidgetRenderer.draw(c.nativeCanvas, context, layout, size.width, size.height, dpScale, now, placeholders = true)
-            }
+        val wPx = with(density) { maxWidth.toPx() }.roundToInt().coerceAtLeast(1)
+        val hPx = with(density) { maxHeight.toPx() }.roundToInt().coerceAtLeast(1)
+        // Drawn into a normal bitmap (exactly like the home-screen widget) so shadows and glow show up in the preview too.
+        val bmp = remember(layout, wPx, hPx, dpScale, now) {
+            WidgetRenderer.renderBitmap(context, layout, wPx, hPx, dpScale, now, placeholders = true)
         }
+        Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -271,9 +286,9 @@ fun WidgetEditorScreen(
                 }
             )
 
-            val tabs = listOf("Layers", "Position", "Color", "Style", "Action")
+            val tabs = listOf("Layers", "Position", "Color", "Style", "Action", "Presets")
 
-            TabRow(selectedTabIndex = tab.coerceAtMost(tabs.size - 1)) {
+            ScrollableTabRow(selectedTabIndex = tab.coerceAtMost(tabs.size - 1), edgePadding = 8.dp) {
                 tabs.forEachIndexed { i, t ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 13.sp) })
                 }
@@ -325,6 +340,24 @@ fun WidgetEditorScreen(
                         },
                         showTemplateButton = !isTemplate
                     )
+                } else if (tab == 5) {
+                    WidgetPresetsPanel(
+                        currentLayout = layout,
+                        widthDp = widthDp,
+                        heightDp = heightDp,
+                        onReplace = { preset ->
+                            layout = preset.layout.copy(baseWidthDp = widthDp, baseHeightDp = heightDp)
+                            selectedId = layout.components.firstOrNull { it.type == ComponentType.TIME }?.id
+                            Toast.makeText(
+                                context, "Replaced with \"${preset.name}\". Tap Save to keep it.", Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onRestore = { design ->
+                            layout = design.layout.copy(baseWidthDp = widthDp, baseHeightDp = heightDp)
+                            selectedId = layout.components.firstOrNull { it.type == ComponentType.TIME }?.id
+                            Toast.makeText(context, "Old design restored. Tap Save to keep it.", Toast.LENGTH_SHORT).show()
+                        }
+                    )
                 } else if (selected == null) {
                     Text(
                         "Tap a part of the widget in the preview, or pick one in Layers, to edit it.",
@@ -338,10 +371,10 @@ fun WidgetEditorScreen(
                     )
                     when (tab) {
                         1 -> PositionPanel(selected) { t -> updateSelected(t) }
-                        2 -> ColorPanel(
+                        2 -> ColorTab(
                             c = selected,
                             theme = layout.theme,
-                            onChange = { spec -> updateSelected { it.copy(color = spec) } },
+                            update = { t -> updateSelected(t) },
                             onApplyToAllText = { spec ->
                                 layout = layout.copy(components = layout.components.map {
                                     if (it.type.isText) it.copy(color = spec) else it
@@ -777,11 +810,12 @@ private fun parseHex6(s: String): Int? {
 private fun ColorPanel(
     c: WidgetComponent,
     theme: DynTheme,
+    spec: ColorSpec,
+    showApplyAll: Boolean,
     onChange: (ColorSpec) -> Unit,
     onApplyToAllText: (ColorSpec) -> Unit
 ) {
     val context = LocalContext.current
-    val spec = c.color
     val dark = DynamicColors.isDark(context, theme)
 
     if (c.type == ComponentType.IMAGE && !c.tintImage) {
@@ -871,13 +905,203 @@ private fun ColorPanel(
         onChange(spec.copy(alpha = it))
     }
 
-    if (c.type.isText) {
+    if (showApplyAll) {
         OutlinedButton(onClick = { onApplyToAllText(spec) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.Palette, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Use this colour for all text")
         }
     }
+}
+
+private enum class ColorTarget(val label: String) {
+    MAIN("Main"), GRADIENT("Gradient end"), OUTLINE("Outline"), SHADOW("Shadow"), TRACK("Track")
+}
+
+/** Colour tab: picks which colour of the part is being edited (main, gradient end, outline, shadow, track). */
+@Composable
+private fun ColorTab(
+    c: WidgetComponent,
+    theme: DynTheme,
+    update: ((WidgetComponent) -> WidgetComponent) -> Unit,
+    onApplyToAllText: (ColorSpec) -> Unit
+) {
+    val targets = buildList {
+        add(ColorTarget.MAIN)
+        if (c.type != ComponentType.IMAGE && c.gradient.enabled) add(ColorTarget.GRADIENT)
+        if (c.type.supportsOutline && c.outline.enabled) add(ColorTarget.OUTLINE)
+        if (c.type.supportsShadow && c.shadow.enabled) add(ColorTarget.SHADOW)
+        if ((c.type == ComponentType.BAR || c.type == ComponentType.RING) && c.showTrack) add(ColorTarget.TRACK)
+    }
+    var picked by remember(c.id) { mutableStateOf(ColorTarget.MAIN) }
+    val target = if (picked in targets) picked else ColorTarget.MAIN
+
+    if (targets.size > 1) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            targets.forEach { t ->
+                FilterChip(selected = target == t, onClick = { picked = t }, label = { Text(t.label) })
+            }
+        }
+    }
+    val spec = when (target) {
+        ColorTarget.MAIN -> c.color
+        ColorTarget.GRADIENT -> c.gradient.end
+        ColorTarget.OUTLINE -> c.outline.color
+        ColorTarget.SHADOW -> c.shadow.color
+        ColorTarget.TRACK -> c.trackColor
+    }
+    ColorPanel(
+        c = c,
+        theme = theme,
+        spec = spec,
+        showApplyAll = target == ColorTarget.MAIN && c.type.isText,
+        onChange = { s ->
+            update {
+                when (target) {
+                    ColorTarget.MAIN -> it.copy(color = s)
+                    ColorTarget.GRADIENT -> it.copy(gradient = it.gradient.copy(end = s))
+                    ColorTarget.OUTLINE -> it.copy(outline = it.outline.copy(color = s))
+                    ColorTarget.SHADOW -> it.copy(shadow = it.shadow.copy(color = s))
+                    ColorTarget.TRACK -> it.copy(trackColor = s)
+                }
+            }
+        },
+        onApplyToAllText = onApplyToAllText
+    )
+}
+
+// ───────────────────────────── Effects: gradient, outline, shadow, shapes, progress ─────────────────────────────
+
+@Composable
+private fun GradientEditor(c: WidgetComponent, update: ((WidgetComponent) -> WidgetComponent) -> Unit) {
+    HorizontalDivider()
+    SwitchRow("Gradient", c.gradient.enabled) { v -> update { it.copy(gradient = it.gradient.copy(enabled = v)) } }
+    if (c.gradient.enabled) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GradientKind.values().forEach { k ->
+                FilterChip(
+                    selected = c.gradient.kind == k,
+                    onClick = { update { it.copy(gradient = it.gradient.copy(kind = k)) } },
+                    label = { Text(k.label) }
+                )
+            }
+        }
+        if (c.gradient.kind != GradientKind.RADIAL) {
+            LabeledSlider("Angle", c.gradient.angleDeg, 0f..360f, "°", 1f) { v ->
+                update { it.copy(gradient = it.gradient.copy(angleDeg = v)) }
+            }
+        }
+        Text(
+            "The first colour is the Main colour. Pick the second one on the Color tab (Gradient end).",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun OutlineEditor(label: String, c: WidgetComponent, update: ((WidgetComponent) -> WidgetComponent) -> Unit) {
+    HorizontalDivider()
+    SwitchRow(label, c.outline.enabled) { v -> update { it.copy(outline = it.outline.copy(enabled = v)) } }
+    if (c.outline.enabled) {
+        LabeledSlider("$label width", c.outline.widthDp, 0.5f..8f, " dp", 1f) { v ->
+            update { it.copy(outline = it.outline.copy(widthDp = v)) }
+        }
+        Text(
+            "Pick the $label colour on the Color tab.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ShadowEditor(c: WidgetComponent, update: ((WidgetComponent) -> WidgetComponent) -> Unit) {
+    HorizontalDivider()
+    SwitchRow("Shadow / glow", c.shadow.enabled) { v -> update { it.copy(shadow = it.shadow.copy(enabled = v)) } }
+    if (c.shadow.enabled) {
+        LabeledSlider("Blur", c.shadow.radiusDp, 0f..30f, " dp", 1f) { v ->
+            update { it.copy(shadow = it.shadow.copy(radiusDp = v)) }
+        }
+        LabeledSlider("Offset X", c.shadow.dxDp, -20f..20f, " dp", 1f) { v ->
+            update { it.copy(shadow = it.shadow.copy(dxDp = v)) }
+        }
+        LabeledSlider("Offset Y", c.shadow.dyDp, -20f..20f, " dp", 1f) { v ->
+            update { it.copy(shadow = it.shadow.copy(dyDp = v)) }
+        }
+        OutlinedButton(
+            onClick = {
+                // glow = shadow with no offset, in the part's own colour
+                update {
+                    it.copy(shadow = it.shadow.copy(
+                        enabled = true, dxDp = 0f, dyDp = 0f, radiusDp = 12f, color = it.color.copy(alpha = 0.9f)
+                    ))
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Make it a glow (same colour, no offset)") }
+        Text(
+            "Pick the shadow colour on the Color tab.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Style controls for the graphic parts: background, shape, progress bar and progress ring. */
+@Composable
+private fun GraphicStylePanel(c: WidgetComponent, update: ((WidgetComponent) -> WidgetComponent) -> Unit) {
+    when (c.type) {
+        ComponentType.BACKGROUND ->
+            LabeledSlider("Corner radius", c.cornerDp, 0f..80f, " dp", 1f) { v -> update { it.copy(cornerDp = v) } }
+
+        ComponentType.SHAPE -> {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShapeKind.values().forEach { k ->
+                    FilterChip(selected = c.shape == k, onClick = { update { it.copy(shape = k) } }, label = { Text(k.label) })
+                }
+            }
+            if (c.shape == ShapeKind.RECT) {
+                LabeledSlider("Corner radius", c.cornerDp, 0f..80f, " dp", 1f) { v -> update { it.copy(cornerDp = v) } }
+            }
+        }
+
+        ComponentType.BAR, ComponentType.RING -> {
+            Text("Progress comes from", fontSize = 13.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProgressSource.values().forEach { src ->
+                    FilterChip(
+                        selected = c.progressSource == src,
+                        onClick = { update { it.copy(progressSource = src) } },
+                        label = { Text(src.label) }
+                    )
+                }
+            }
+            if (c.progressSource == ProgressSource.MANUAL) {
+                LabeledSlider("Value", c.progress, 0f..1f) { v -> update { it.copy(progress = v) } }
+            }
+            if (c.type == ComponentType.RING) {
+                LabeledSlider("Thickness", c.thicknessDp, 1f..40f, " dp", 1f) { v -> update { it.copy(thicknessDp = v) } }
+                LabeledSlider("Start angle (-90 = top)", c.arcStartDeg, -180f..180f, "°", 1f) { v ->
+                    update { it.copy(arcStartDeg = v) }
+                }
+                LabeledSlider("Sweep (360 = full circle)", c.arcSweepDeg, 30f..360f, "°", 1f) { v ->
+                    update { it.copy(arcSweepDeg = v) }
+                }
+                Text(
+                    "The ring is drawn as a circle inside its box, so make the box square for the biggest ring.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            SwitchRow("Round ends", c.roundCaps) { v -> update { it.copy(roundCaps = v) } }
+            if (c.type == ComponentType.BAR && !c.roundCaps) {
+                LabeledSlider("Corner radius", c.cornerDp, 0f..40f, " dp", 1f) { v -> update { it.copy(cornerDp = v) } }
+            }
+            SwitchRow("Show track (unfilled part)", c.showTrack) { v -> update { it.copy(showTrack = v) } }
+        }
+
+        else -> {}
+    }
+    GradientEditor(c, update)
+    if (c.type == ComponentType.BACKGROUND || c.type == ComponentType.SHAPE) OutlineEditor("Border", c, update)
+    if (c.type.supportsShadow) ShadowEditor(c, update)
 }
 
 // ───────────────────────────── Style / text ─────────────────────────────
@@ -919,8 +1143,8 @@ private fun StylePanel(
         return
     }
 
-    if (c.type == ComponentType.BACKGROUND) {
-        LabeledSlider("Corner radius", c.cornerDp, 0f..80f, " dp", 1f) { v -> update { it.copy(cornerDp = v) } }
+    if (!c.type.isText) {
+        GraphicStylePanel(c, update)
         return
     }
 
@@ -932,10 +1156,26 @@ private fun StylePanel(
         ComponentType.WEEKDAY -> FormatEditor(
             c.format, listOf("EEEE", "EEE", "E"), "EEEE"
         ) { v -> update { it.copy(format = v) } }
-        ComponentType.TEXT -> OutlinedTextField(
-            value = c.text, onValueChange = { v -> update { it.copy(text = v) } },
-            label = { Text("Text") }, modifier = Modifier.fillMaxWidth()
-        )
+        ComponentType.TEXT -> {
+            OutlinedTextField(
+                value = c.text, onValueChange = { v -> update { it.copy(text = v) } },
+                label = { Text("Text") }, modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "Mix styles in one text: <b>bold</b>  <i>italic</i>  <l>light</l>  <c=FF8800>colour</c>. " +
+                    "Live values: {time} {hh} {mm} {ampm} {date} {weekday} {day} {month} {battery} {level}. " +
+                    "Example: <b>{hh}</b>:<l>{mm}</l>",
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("<b></b>", "<l></l>", "<i></i>", "<c=FF8800></c>", "{hh}", "{mm}", "{date}", "{battery}").forEach { snip ->
+                    SuggestionChip(
+                        onClick = { update { it.copy(text = it.text + snip) } },
+                        label = { Text(snip, fontSize = 11.sp) }
+                    )
+                }
+            }
+        }
         else -> {}
     }
 
@@ -992,6 +1232,10 @@ private fun StylePanel(
         "Text always fills its box. Resize the box on the Position tab, or use this slider to shrink the text within it.",
         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+    LabeledSlider("Letter spacing", c.letterSpacing, -0.1f..0.6f) { v -> update { it.copy(letterSpacing = v) } }
+    GradientEditor(c, update)
+    OutlineEditor("Text outline", c, update)
+    ShadowEditor(c, update)
 }
 
 @Composable

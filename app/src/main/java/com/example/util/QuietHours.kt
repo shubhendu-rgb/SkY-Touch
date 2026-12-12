@@ -18,11 +18,15 @@ object QuietHours {
     private const val DEFAULT_START = 22 * 60 // 10:00 PM
     private const val DEFAULT_END = 7 * 60    // 7:00 AM
 
+    // Whole-app Night Battery Saver ships switched ON for 11:00 PM - 6:00 AM (the user can change it).
+    private const val NIGHT_DEFAULT_START = 23 * 60 // 11:00 PM
+    private const val NIGHT_DEFAULT_END = 6 * 60    // 6:00 AM
+
     fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun isEnabled(context: Context, key: String): Boolean =
-        prefs(context).getBoolean("${key}_enabled", false)
+        prefs(context).getBoolean("${key}_enabled", key == NIGHT_SAVER)
 
     fun setEnabled(context: Context, key: String, enabled: Boolean) {
         prefs(context).edit().putBoolean("${key}_enabled", enabled).apply()
@@ -30,10 +34,10 @@ object QuietHours {
 
     /** Minutes after midnight. */
     fun getStart(context: Context, key: String): Int =
-        prefs(context).getInt("${key}_start", DEFAULT_START)
+        prefs(context).getInt("${key}_start", if (key == NIGHT_SAVER) NIGHT_DEFAULT_START else DEFAULT_START)
 
     fun getEnd(context: Context, key: String): Int =
-        prefs(context).getInt("${key}_end", DEFAULT_END)
+        prefs(context).getInt("${key}_end", if (key == NIGHT_SAVER) NIGHT_DEFAULT_END else DEFAULT_END)
 
     fun setStart(context: Context, key: String, minutes: Int) {
         prefs(context).edit().putInt("${key}_start", minutes.coerceIn(0, 1439)).apply()

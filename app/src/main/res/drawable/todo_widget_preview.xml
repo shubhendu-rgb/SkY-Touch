@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Picker preview for Android 11 and older (12+ uses layout/todo_widget_preview.xml). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="250dp"
+    android:height="150dp"
+    android:viewportWidth="250"
+    android:viewportHeight="150">
+    <path android:fillColor="#00000000" android:strokeColor="#E6FFFFFF" android:strokeWidth="1.5"
+        android:pathData="M22,8 H228 A12,12 0 0 1 240,20 V42 A12,12 0 0 1 228,54 H22 A12,12 0 0 1 10,42 V20 A12,12 0 0 1 22,8 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#E6FFFFFF" android:strokeWidth="1.5"
+        android:pathData="M22,60 H228 A12,12 0 0 1 240,72 V94 A12,12 0 0 1 228,106 H22 A12,12 0 0 1 10,94 V72 A12,12 0 0 1 22,60 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#E6FFFFFF" android:strokeWidth="1.5"
+        android:pathData="M22,112 H228 A12,12 0 0 1 240,124 V134 A12,12 0 0 1 228,146 H22 A12,12 0 0 1 10,134 V124 A12,12 0 0 1 22,112 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#E6FFFFFF" android:strokeWidth="2"
+        android:pathData="M31,31m-8,0a8,8 0 1,0 16,0a8,8 0 1,0 -16,0" />
+    <path android:fillColor="#00000000" android:strokeColor="#E6FFFFFF" android:strokeWidth="2"
+        android:pathData="M31,83m-8,0a8,8 0 1,0 16,0a8,8 0 1,0 -16,0" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M52,28 H150 V34 H52 Z M52,80 H190 V86 H52 Z M104,127 H146 V133 H104 Z" />
+</vector>

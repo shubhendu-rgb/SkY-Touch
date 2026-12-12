@@ -54,7 +54,7 @@ object OtpNotificationHelper {
      * - If another code is detected during the 2 second wait, this one is dropped and only the
      *   newest code is ever shown.
      *
-     * Suspends for the delay so callers that must stay alive (e.g. the SMS receiver) can await it.
+     * Suspends for the delay so callers that must stay alive can await it.
      */
     suspend fun postOtpNotificationDelayed(
         context: Context,

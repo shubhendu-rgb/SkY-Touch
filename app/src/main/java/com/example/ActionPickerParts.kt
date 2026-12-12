@@ -185,6 +185,7 @@ private fun categoryOf(actionType: String): String = when (actionType) {
     "SHORTCUT" -> "SHORTCUTS"
     "OPEN_URL" -> "WEB"
     "QUICK_DIAL" -> "DIAL"
+    "WIDGET_PRESET" -> "WIDGETPRESET"
     else -> ""
 }
 
@@ -201,6 +202,7 @@ fun pickerScreenTitle(screen: String): String = when (screen) {
     "WEB" -> "Web Link"
     "DIAL" -> "Quick Dial"
     "LOCKWP" -> "Lock Wallpaper 2 Min"
+    "WIDGETPRESET" -> "Widget Presets"
     else -> "Actions"
 }
 
@@ -216,6 +218,7 @@ private fun pickerScreenIcon(screen: String): Pair<ImageVector, Color> = when (s
     "SHORTCUTS" -> Icons.Filled.AppShortcut to ShortcutColor
     "WEB" -> Icons.Filled.Language to WebColor
     "DIAL" -> Icons.Filled.Call to DialColor
+    "WIDGETPRESET" -> Icons.Filled.Widgets to WidgetColor
     else -> Icons.Filled.Apps to NoneColor
 }
 
@@ -223,7 +226,7 @@ private fun pickerScreenIcon(screen: String): Pair<ImageVector, Color> = when (s
 @Composable
 fun PickerScreenHeader(title: String, onBack: () -> Unit) {
     // The icon of the title comes from the category, found again from the title
-    val screen = listOf("NAV", "MUSIC", "BRIGHT", "WALL", "CAMERA", "AUTOCLICK", "FEATURES", "APPS", "SHORTCUTS", "WEB", "DIAL", "LOCKWP")
+    val screen = listOf("NAV", "MUSIC", "BRIGHT", "WALL", "CAMERA", "AUTOCLICK", "FEATURES", "APPS", "SHORTCUTS", "WEB", "DIAL", "LOCKWP", "WIDGETPRESET")
         .firstOrNull { pickerScreenTitle(it) == title } ?: ""
     val (icon, color) = pickerScreenIcon(screen)
     Row(
@@ -334,10 +337,12 @@ fun PickerHomeList(
     currentAction: String,
     onOpen: (String) -> Unit,
     onPick: (String, String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
 ) {
     val current = categoryOf(currentAction)
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(bottom = 8.dp)
@@ -384,6 +389,9 @@ fun PickerHomeList(
             PickerHomeRow(Icons.Filled.Widgets, WidgetColor, "Widget Editor", "Open the widget editor", currentAction == "OPEN_EDITOR", false) {
                 onPick("OPEN_EDITOR", "Open Widget Editor")
             }
+        }
+        item {
+            PickerHomeRow(Icons.Filled.Widgets, WidgetColor, "Widget Presets", "Switch your widgets to a saved preset", current == "WIDGETPRESET", true) { onOpen("WIDGETPRESET") }
         }
         item {
             PickerHomeRow(Icons.Filled.Block, NoneColor, "No Action", "Turn this gesture off", currentAction == "NONE", false) {

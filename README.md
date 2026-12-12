@@ -58,6 +58,19 @@ Automate repetitive tapping and clicking tasks on your device with precision and
 * **Dynamic Triggers:** Automatically switch wallpapers based on system theme (Light/Dark mode), weather changes, or time of day.
 * **Flexible Sources:** Cycle through local photo folders or pull high-resolution images from online collections (e.g., Unsplash, Bing Daily Picture).
 * **Category Filters:** Filter wallpapers by custom tags, albums, or aesthetics (such as Nature, Minimalist, or Abstract).
+8. 🧩 Widget Presets
+* Save any widget design as a named preset (widget editor → Presets tab) and swap widgets without removing/re-adding them.
+* Replace a widget with a preset right inside the editor, or from Widget Studio (per-widget Preset menu / Apply to all).
+* Auto-save: whenever a preset replaces a widget (editor, Studio, notch gesture or wallpaper), the old design is saved automatically (newest 12) and can be restored or kept as a preset.
+* Notch gesture action: Widget Presets → pick a preset by name, or Next / Previous preset.
+* Bind wallpapers to a preset (picked from your Wallpaper section: Home list + Live wallpapers). When one of them is set by auto change, a gesture or a tile, your widgets switch to that preset automatically.
+9. ✅ To-Do Widget (widget only, not inside the app)
+* Add the **SkY To-Do** widget from your launcher's widget picker. Transparent background, no heading, every task is a rounded white outlined card.
+* Tap the circle to finish a task (chime + light vibration). Finished tasks drop below a thin line, always under the open ones; tap their circle to bring them back.
+* Tap a card's text to edit it, or the **+ Add task** card to write a new one. Android has no text fields inside widgets, so the writing bar is a transparent layer (no dialog or app screen) with a card of the same design sitting right above the keyboard, like a chat or search bar. The + on the left (or Done) saves; the bin on the right deletes.
+* Responsive: scrolls and fills any widget size; small widgets switch to a compact layout.
+* The sound lives in `res/raw/todo_complete.wav`; replace that file to use a different one.
+
 🛠️ Tech Stack & Architecture
  * UI Framework: 100% Jetpack Compose with Material 3 design and dynamic color support.
  * Architecture: MVVM (Model-View-ViewModel) pattern with Kotlin Coroutines and Flows.

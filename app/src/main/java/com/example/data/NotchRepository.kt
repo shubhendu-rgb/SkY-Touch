@@ -243,63 +243,63 @@ class NotchRepository(private val db: AppDatabase) {
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Rewrite to improve clarity, flow, and coherence.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "shorten",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Rewrite to be more concise while preserving the core meaning.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "expand",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Rewrite with more detail. Elaborate only on what is stated or widely known - do not fabricate information.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "formal",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Rewrite in a formal, professional tone.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "casual",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Rewrite in a casual, friendly tone.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "emoji",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Add relevant emojis throughout.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "human",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Rewrite to sound naturally human, not AI-generated. Never use emdashes or semicolons, use commas or periods instead. Drop AI clichés and filler phrases. Use contractions, everyday words, and varied sentence lengths. Keep all facts, names, and numbers intact.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "reply",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Generate a contextual reply to this message.",
-                isEnabled = true
+                isEnabled = false
             ),
             TextSnippetEntity(
                 triggerKeyword = "fix",
                 isAiAction = true,
                 replacementText = "",
                 aiPromptInstruction = "Fix grammar, spelling, and punctuation errors.",
-                isEnabled = true
+                isEnabled = false
             ),
             // Local quick text expansions
             TextSnippetEntity(

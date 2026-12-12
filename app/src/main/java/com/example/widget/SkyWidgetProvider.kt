@@ -100,7 +100,8 @@ class SkyWidgetProvider : AppWidgetProvider() {
         )
 
         private fun isPaused(context: Context): Boolean =
-            GameMode.isActive() || (RESPECT_NIGHT_SAVER && NightSaver.isActive(context))
+            GameMode.isActive() ||
+                (RESPECT_NIGHT_SAVER && NightSaver.shouldStop(context, com.example.util.NightItem.WIDGET))
 
         /**
          * Returns the exact size of the placed widget in dp as reported by the launcher.

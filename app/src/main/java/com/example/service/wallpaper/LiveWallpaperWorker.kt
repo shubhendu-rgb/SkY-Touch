@@ -26,7 +26,7 @@ class LiveWallpaperWorker(
             val now = System.currentTimeMillis()
             val last = LiveWallpaperManager.getLastAutoChangeTime(context)
 
-            if (QuietHours.isActiveNow(context, QuietHours.NIGHT_SAVER) || com.example.util.GameMode.isActive()) {
+            if (com.example.util.NightSaver.shouldStop(context, com.example.util.NightItem.LIVE_WALLPAPER_CHANGER) || com.example.util.GameMode.isActive()) {
                 // Night Battery Saver / Game Mode: no change now, look again a bit later
                 scheduleWork(context, minDelayMs = TimeUnit.MINUTES.toMillis(5))
                 return@withContext Result.success()
@@ -59,7 +59,8 @@ class LiveWallpaperWorker(
             val isEnabled = LiveWallpaperManager.isAutoChangeEnabled(context)
 
             // Changer switched off or Night Battery Saver active: keep nothing scheduled
-            if (!isEnabled || DefaultWallpaperManager.isPaused(context) || com.example.util.NightSaver.isActive(context)) {
+            if (!isEnabled || DefaultWallpaperManager.isPaused(context) ||
+                com.example.util.NightSaver.shouldStop(context, com.example.util.NightItem.LIVE_WALLPAPER_CHANGER)) {
                 workManager.cancelUniqueWork(WORK_NAME)
                 return
             }

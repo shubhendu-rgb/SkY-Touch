@@ -93,7 +93,7 @@ class SkyLiveWallpaperService : WallpaperService() {
                 // Only crop / rotate / filter / position / volume changed: no need to restart playback
                 glRenderer?.updateConfig(config)
                 try {
-                    val vol = if (config.isMuted) 0f else config.volume.coerceIn(0f, 1f)
+                    val vol = LiveAudioPolicy.effectiveVolume(this@SkyLiveWallpaperService, config, othersPlaying)
                     mediaPlayer?.setVolume(vol, vol)
                 } catch (_: Exception) {}
             } else {
@@ -124,6 +124,7 @@ class SkyLiveWallpaperService : WallpaperService() {
             return if (r.initialize()) {
                 r.updateDimensions(surfaceWidth, surfaceHeight)
                 glRenderer = r
+                gpuSurfaceOwner = OWNER_NONE
                 r
             } else {
                 r.release()
@@ -155,6 +156,23 @@ class SkyLiveWallpaperService : WallpaperService() {
         private var isVisibleState = false // effective: Android says visible AND the user is on the home screen
         private var systemVisible = false
         private var gifOnGpu = false
+
+        // Who is currently connected to the GL renderer's input surface. A Surface can only be connected to ONE
+        // producer API at a time: a GIF draws into it with lockHardwareCanvas (CPU/canvas API) and a video
+        // plays into it through MediaPlayer. Handing a surface that a GIF has used to MediaPlayer makes the
+        // player fail (it cannot connect), and after the retries the engine fell back to the Neon Aurora preset.
+        // So the GL renderer (= a fresh surface) is rebuilt whenever the kind of producer changes.
+        private val OWNER_NONE = 0
+        private val OWNER_CANVAS = 1
+        private val OWNER_PLAYER = 2
+        private var gpuSurfaceOwner = OWNER_NONE
+
+        private fun rebuildGlRendererIfOwnedBy(owner: Int) {
+            if (gpuSurfaceOwner != owner) return
+            glRenderer?.release()
+            glRenderer = null
+            gpuSurfaceOwner = OWNER_NONE
+        }
 
         // Paint with color filter and high-quality filtering
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
@@ -216,14 +234,56 @@ class SkyLiveWallpaperService : WallpaperService() {
             return dt
         }
 
-        private fun isNight(): Boolean = NightSaver.isActive(this@SkyLiveWallpaperService)
+        private fun isNight(): Boolean =
+            NightSaver.shouldStop(this@SkyLiveWallpaperService, com.example.util.NightItem.LIVE_WALLPAPER_ANIMATION)
 
         /** Night saver, or the wallpaper is on screen but must not animate (device locked / app in front). */
         private fun isFrozen(): Boolean = isNight() || (systemVisible && !gateOpen())
 
+        // Auto mute: true while another app is playing audio (updated by the system's playback callback)
+        @Volatile private var othersPlaying = false
+        @Volatile private var videoHasAudio = true
+        private var audioCallback: Any? = null
+
+        private fun ownPlayerHasAudio(): Boolean = try {
+            videoHasAudio && mediaPlayer?.isPlaying == true
+        } catch (_: Exception) { false }
+
+        private fun refreshOtherAudio() {
+            val now = LiveAudioPolicy.isOtherAppPlaying(this@SkyLiveWallpaperService, ownPlayerHasAudio())
+            if (now != othersPlaying) {
+                othersPlaying = now
+                applyPlayerVolume(mediaPlayer)
+            }
+        }
+
+        private fun registerAudioWatcher() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || audioCallback != null) return
+            try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                val cb = object : android.media.AudioManager.AudioPlaybackCallback() {
+                    override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
+                        refreshOtherAudio()
+                    }
+                }
+                am.registerAudioPlaybackCallback(cb, handler)
+                audioCallback = cb
+                refreshOtherAudio()
+            } catch (_: Exception) {}
+        }
+
+        private fun unregisterAudioWatcher() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            try {
+                val cb = audioCallback as? android.media.AudioManager.AudioPlaybackCallback ?: return
+                (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).unregisterAudioPlaybackCallback(cb)
+            } catch (_: Exception) {}
+            audioCallback = null
+        }
+
         private fun applyPlayerVolume(mp: MediaPlayer?) {
             try {
-                val vol = if (config.isMuted) 0f else config.volume.coerceIn(0f, 1f)
+                val vol = LiveAudioPolicy.effectiveVolume(this@SkyLiveWallpaperService, config, othersPlaying)
                 mp?.setVolume(vol, vol)
             } catch (_: Exception) {}
         }
@@ -389,10 +449,12 @@ class SkyLiveWallpaperService : WallpaperService() {
                 this@SkyLiveWallpaperService.registerReceiver(screenStateReceiver, f)
             } catch (_: Exception) {}
             loadConfig()
+            registerAudioWatcher()
         }
 
         override fun onDestroy() {
             super.onDestroy()
+            unregisterAudioWatcher()
             activeEngines.remove(this)
             try { this@SkyLiveWallpaperService.unregisterReceiver(screenStateReceiver) } catch (_: Exception) {}
             handler.removeCallbacks(applyConfigRunnable)
@@ -406,6 +468,11 @@ class SkyLiveWallpaperService : WallpaperService() {
         override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
             if (key == "active_live_config") {
                 onWallpaperConfigChanged()
+            } else if (key == LiveAudioPolicy.KEY_MASTER_VOLUME || key == LiveAudioPolicy.KEY_AUTO_MUTE) {
+                handler.post {
+                    othersPlaying = LiveAudioPolicy.isOtherAppPlaying(this@SkyLiveWallpaperService, ownPlayerHasAudio())
+                    applyPlayerVolume(mediaPlayer)
+                }
             }
         }
 
@@ -640,11 +707,16 @@ class SkyLiveWallpaperService : WallpaperService() {
             }
 
             fallbackToPreset = false
+            gifOnGpu = false
             releasePlayer()
+            // The previous wallpaper was a GIF (or a failed player attempt) that used the renderer's surface:
+            // start the video on a fresh surface so MediaPlayer can connect to it.
+            rebuildGlRendererIfOwnedBy(OWNER_CANVAS)
 
             // Prefer the GL renderer (crop / rotate / filters). If GL is unavailable on this device,
             // play straight onto the wallpaper surface instead of showing the Aurora preset.
             val renderer = initGlRenderer()
+            gpuSurfaceOwner = if (renderer != null) OWNER_PLAYER else OWNER_NONE
             val targetSurface: Surface? = renderer?.videoSurface ?: holderSurface
             if (renderer == null) {
                 Log.w(tag, "VideoGlRenderer unavailable, playing video directly on the wallpaper surface")
@@ -664,6 +736,7 @@ class SkyLiveWallpaperService : WallpaperService() {
                     videoRotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                     rawVideoW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080
                     rawVideoH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
+                    videoHasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
                 } finally {
                     try { retriever.release() } catch (_: Exception) {}
                     try { fisMeta.close() } catch (_: Exception) {}
@@ -684,7 +757,7 @@ class SkyLiveWallpaperService : WallpaperService() {
                 player.isLooping = true
                 player.setSurface(targetSurface)
 
-                val vol = if (config.isMuted) 0f else config.volume.coerceIn(0f, 1f)
+                val vol = LiveAudioPolicy.effectiveVolume(this@SkyLiveWallpaperService, config, othersPlaying)
                 player.setVolume(vol, vol)
 
                 player.setOnVideoSizeChangedListener { mp, width, height ->
@@ -762,6 +835,8 @@ class SkyLiveWallpaperService : WallpaperService() {
                     if (mediaPlayer === mp) {
                         releasePlayer()
                         videoErrorCount++
+                        // Retry on a brand-new surface in case the old one is stuck on another producer
+                        gpuSurfaceOwner = OWNER_CANVAS
                         if (videoErrorCount > 3) {
                             // Genuinely undecodable video: only now use the preset
                             fallBackToPreset()
@@ -822,6 +897,10 @@ class SkyLiveWallpaperService : WallpaperService() {
 
                 // GPU path: frames go straight to the GL texture, so they are decoded at their own size
                 // (never enlarged on the CPU) and the GPU does the scaling.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    // coming from a video: its MediaPlayer was connected to the renderer's surface
+                    rebuildGlRendererIfOwnedBy(OWNER_PLAYER)
+                }
                 val gpuRenderer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     glForCanvas()?.takeIf { it.videoSurface?.isValid == true }
                 } else null
@@ -886,6 +965,7 @@ class SkyLiveWallpaperService : WallpaperService() {
                                 gpuRenderer.updateConfig(config)
                                 gpuRenderer.setVideoSize(gw, gh, 0)
                                 gifOnGpu = true
+                                gpuSurfaceOwner = OWNER_CANVAS
                             }
                             drawable.start()
                         } else if (drawable is BitmapDrawable) {

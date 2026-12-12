@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT), navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         val prefs = getSharedPreferences("theme_prefs", Context.MODE_PRIVATE)
 
+        // Night Battery Saver is ON by default (11:00 PM - 6:00 AM): make sure its start / end alarm exists
+        // even before the user opens that screen or the accessibility service runs.
+        try { com.example.util.NightSaver.sync(applicationContext) } catch (_: Throwable) {}
+
         // Warm the app/shortcut caches in the background so pickers and popups open instantly
         lifecycleScope.launch(Dispatchers.IO) {
             delay(1200L) // let the first frame draw first
@@ -396,6 +400,8 @@ fun MainContentScreen(
     // Notch gesture areas: extra areas 2 and 3 (area 1 is the original notch) and the one being edited
     val extraNotchAreas by NotchAreas.extraAreas.collectAsStateWithLifecycle()
     var selectedGestureArea by rememberSaveable { mutableStateOf(1) }
+    // Lives here (not inside the Gestures screen) so the list keeps its position when you leave the screen and come back
+    val gesturesListState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Permissions overview (shield icon on the Dashboard)
     val appPermissions = com.example.ui.rememberAppPermissions()
     var showPermissions by rememberSaveable { mutableStateOf(false) }
@@ -787,7 +793,8 @@ fun MainContentScreen(
                                     viewModel.removeNotchArea(context, id)
                                     selectedGestureArea = 1
                                 },
-                                onConfigureGesture = { editingActionGesture = it }
+                                onConfigureGesture = { editingActionGesture = it },
+                                listState = gesturesListState
                             )
                             ScreenType.CALIBRATION -> CalibrationTab(
                                 config = uiState.config,
@@ -986,6 +993,9 @@ fun AppHeader(
                             badgeBorder,
                             RoundedCornerShape(24.dp)
                         )
+                        // Tapping the status badge opens the system Accessibility settings
+                        .clickable { onOpenSettings() }
+                        .testTag("status_badge")
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Box(
@@ -1334,7 +1344,8 @@ fun GesturesTab(
     onSelectArea: (Int) -> Unit,
     onAreaSave: (NotchAreaGeometry, Boolean) -> Unit,
     onRemoveArea: (Int) -> Unit,
-    onConfigureGesture: (String) -> Unit
+    onConfigureGesture: (String) -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
 ) {
     val gestureIcons = mapOf(
         "SINGLE_TAP" to Icons.Default.TouchApp,
@@ -1380,6 +1391,7 @@ fun GesturesTab(
     val isWriteSettingsOk = remember(context) { isWriteSettingsGranted(context) }
 
     LazyColumn(
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
         modifier = Modifier.fillMaxSize().testTag("gestures_list")
@@ -1640,6 +1652,7 @@ fun getActionDescription(entity: GestureActionEntity): String {
         "WALLPAPER_IMAGES_NEXT" -> "Next Wallpaper (Selected Images)"
         "WALLPAPER_FOLDER_NEXT" -> "Next Wallpaper (Folder)"
         "OPEN_EDITOR" -> "Open Widget Editor"
+        "WIDGET_PRESET" -> entity.label.ifBlank { "Change widget preset" }
         "OPEN_URL" -> "Open link: ${WebLinkHelper.displayName(entity.extraValue)}"
         "TEMP_LOCK_WALLPAPER" -> "Lock wallpaper for 2 minutes"
         "OPEN_NOTES" -> "Open quick notes"
@@ -2723,11 +2736,13 @@ fun ActionPickerSheet(
     val areaId = NotchAreas.areaOfKey(gestureName)
     // The picker opens on a single list of categories; a category (or a form such as Web Link) opens on click
     var screen by remember { mutableStateOf("HOME") }
+    // Kept here so the category list stays where it was after opening a category and going back
+    val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val selectedCategory = when (screen) {
         "APPS" -> 1
         "SHORTCUTS" -> 2
         "WEB" -> 3
-        "DIAL", "LOCKWP" -> 4
+        "DIAL", "LOCKWP", "WIDGETPRESET" -> 4
         else -> 0
     }
     var appSearchQuery by remember { mutableStateOf("") }
@@ -2866,6 +2881,7 @@ fun ActionPickerSheet(
                         if (screen == "HOME") {
                             PickerHomeList(
                                 modifier = Modifier.weight(1f),
+                                listState = homeListState,
                                 currentAction = currentAction,
                                 onOpen = { screen = it },
                                 onPick = { type, label -> onActionSelected(type, null, label, null) }
@@ -3373,6 +3389,12 @@ fun ActionPickerSheet(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            if (screen == "WIDGETPRESET") com.example.widget.WidgetPresetPickerContent(
+                                currentAction = currentAction,
+                                currentExtra = currentExtra,
+                                onPick = { extra, label -> onActionSelected("WIDGET_PRESET", null, label, extra) }
+                            )
+
                             // 1. Temporary lock wallpaper
                             if (screen == "LOCKWP") Card(
                                 shape = RoundedCornerShape(16.dp),
