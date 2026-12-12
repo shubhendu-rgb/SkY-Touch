@@ -18,14 +18,12 @@ Notch gestures · Side Deck · OTP detector · Text Assistant & AI · Live wallp
 
 ## 📸 Screenshots
 
-> ```markdown
-> <p align="center">
->   <img src="screenshots/dashboard.png" width="24%" />
->   <img src="screenshots/side_deck.png" width="24%" />
->   <img src="screenshots/media_viewer.png" width="24%" />
->   <img src="screenshots/wallpapers.png" width="24%" />
-> </p>
-> ```
+<p align="center">
+  <img src="screenshots/dashboard.png" width="24%" alt="Dashboard" />
+  <img src="screenshots/side_deck.png" width="24%" alt="Side Deck" />
+  <img src="screenshots/media_viewer.png" width="24%" alt="Media viewer" />
+  <img src="screenshots/wallpapers.png" width="24%" alt="Wallpapers" />
+</p>
 
 ---
 
@@ -46,7 +44,8 @@ SkY Touch is an Android utility built with **Kotlin and Jetpack Compose**. It us
 A slim panel that slides in from the edge of the screen.
 
 - **Edge handle** on the left or right with adjustable size, color, roundness and position.
-- **Fixed-height deck**: the deck always keeps the same size. System controls, apps and the **+** button live in one scrolling list.
+- **Fixed-size deck**: the deck always keeps the same size. System controls, apps and the **+** button live in one scrolling list, and apps that scroll out are cut by the deck's own rounded corners.
+- **Deck layout options**: show apps in **1 or 2 columns**, and change the deck **width** (85–150%) and **length** (40–95% of the screen height). No screen dimming when the deck opens.
 - **Pinned apps**
   - Tap an app to open it as a floating window.
   - **Hold, then drag** an app out of the deck to open it in **split screen**. A rounded rectangle in the icon's own dominant color appears behind the icon while you drag. A plain swipe does nothing, so scrolling is never confused with a drag.
@@ -56,12 +55,12 @@ A slim panel that slides in from the edge of the screen.
   - **Screen Recording** (starts the phone's own screen recorder)
   - **Audio Recorder** (opens the phone's sound recorder)
   - **Recent Files**
-- **Edit menu (+ button)**: add or remove apps, re-arrange apps and system controls by holding and moving them, and add document folders.
-- **Easy Media Viewer**: turns the deck into a large photo, video and document viewer.
-  - Tabs: **Recent**, **Images**, **Documents**
+- **Edit menu (+ button)**: add or remove apps, re-arrange apps and system controls by holding and moving them, and add file folders.
+- **Easy Media Viewer**: turns the deck into a large photo, video and file viewer with sharp previews.
+  - Icon-only tabs: **Recent**, **Images** (photos only), **Files**
   - **1 or 2 column** layout
   - Video duration badges
-  - **Documents** come from folders you choose (any number of custom folders, with per-folder filtering)
+  - **Files** come from folders you choose (any number of custom folders, with per-folder filtering). Photos, videos and PDFs show a preview; other files show their type, size and date
   - Tap to open · hold to select · keep holding and **drag & drop** into another app
 - Back-gesture protection around the handle so swiping the deck open never triggers "back".
 
@@ -117,7 +116,7 @@ SkY Touch asks only for what each feature needs. The most important ones:
 | **Accessibility Service** | Gestures, the Side Deck overlay, text expansion, system actions. Tap the status badge on the dashboard to open the accessibility settings quickly. |
 | **Notification access** | OTP detection and detecting other apps' media playback (auto-mute). |
 | **Photos & videos** (`READ_MEDIA_*`) | Easy Media Viewer. |
-| **Folder access (system picker)** | Only for the document folders you add. |
+| **Folder access (system picker)** | Only for the file folders you add. |
 | **Camera / Storage / Notifications** | Silent recording, saving files, alerts. |
 | **Internet** | AI snippets and online features. |
 
@@ -169,7 +168,7 @@ app/src/main/java/com/example/
 ├── MainActivity.kt          # Dashboard and navigation
 ├── service/                 # Accessibility service, Side Deck, wallpaper workers, tiles
 │   ├── NotchAccessibilityService.kt
-│   ├── SideDeckViewer.kt        # Media / document viewer
+│   ├── SideDeckViewer.kt        # Media / file viewer
 │   ├── SideDeckEditMenu.kt      # "+" edit menu
 │   ├── SideDeckData.kt          # Side Deck settings, media and folder queries
 │   ├── wallpaper/               # Live wallpaper engine and audio policy
