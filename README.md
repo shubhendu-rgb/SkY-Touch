@@ -1,85 +1,205 @@
+<div align="center">
 
-**Notice Regarding App Installation**
+# SkY Touch 🎯✨
 
-We sincerely apologize for the inconvenience you may be experiencing while trying to install our application. Currently, Google Play Protect is flagging the app and blocking the installation process. This frequently happens with newly released applications or direct downloads that are not yet fully indexed by Google's security systems, even when the software is completely safe.
+**Turn your phone's camera cutout and screen edge into a smart control hub.**
 
-Please be assured that our app is secure and free of any malicious software. To complete your installation, you can temporarily bypass this block by adjusting your Play Store settings.
+Notch gestures · Side Deck · OTP detector · Text Assistant & AI · Live wallpapers · Auto clicker
 
-**How to Temporarily Disable Google Play Protect**
+![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
+![Min SDK](https://img.shields.io/badge/minSdk-24-blue)
+![Target SDK](https://img.shields.io/badge/targetSdk-36-blue)
+![Version](https://img.shields.io/badge/version-8.6-orange)
 
-1. Open the **Google Play Store** app on your Android device.
-2. Tap your **profile icon** located in the top right corner of the screen.
-3. Select **Play Protect** from the menu options.
-4. Tap the **Settings gear icon** in the top right corner of the Play Protect screen.
-5. Toggle off the switch next to **Scan apps with Play Protect**.
-6. Tap **Turn off** to confirm your decision when the system prompt appears.
-7. Proceed to install our application.
-8. Once the installation is complete, return to these settings and toggle Play Protect back on to ensure your device remains protected from external threats.
+</div>
 
-**SkY Touch 🎯✨**
-> An elegant, interactive notch gesture assistant with Side Deck quick access panels, OTP code detectors, and system-wide Text Assistant & AI Snippets powered by Gemini.
-> 
-📸 **App Screenshots:**
-HOW TO ADD I DON'T KNOW 
+---
 
+## 📸 Screenshots
 
-🌟 Overview
-SkY Touch is an advanced Android utility and accessibility application built with Jetpack Compose. It transforms your phone’s camera cutout (notch or hole-punch) into an interactive shortcut hub. By leveraging Android's Accessibility Services, SkY Touch empowers users with custom gesture controls, instant 2FA/OTP code interception, a floating edge side deck, and smart AI text assistance across any app.
-🚀 Key Features
-1. 📐 Notch Gesture Shortcuts
- * Multi-Action Triggers: Assign custom actions to Single Tap, Double Tap, Triple Tap, Long Press, Swipe Left, Swipe Right, and Swipe Holds around your front camera.
- * System Controls & Utilities: Quickly toggle flashlights, take screenshots, change music volumes, adjust screen brightness, or launch silent background "Spy Cam" recordings.
- * Interactive Live Calibration: Visually adjust the notch overlay's width, height, X/Y offsets, shape (circle, capsule, rectangle), and color with real-time feedback.
-2. 📂 Side Deck Quick Access Panel
- * Edge Floating Handle: Place a sleek, customizable vertical trigger handle on either the left or right edge of your screen.
- * Capsule Dock: Swipe the handle to reveal a quick-access capsule containing system tools and pinned favorite applications.
- * System Back Protection: Configurable touch buffer zones to ensure swipe gestures open the dock without accidentally triggering system back navigation.
-3. 🛡️ OTP & Verification Code Detector
- * Background Interception: Automatically scans incoming notification banners and raw SMS messages for one-time passwords (OTPs) and 2FA codes.
- * Clipboard Automation: Instantly copies detected codes to the clipboard and posts rich heads-up alert notifications with a 1-tap Copy Code button.
- * Interactive Testing Sandbox: Test regex patterns, numeric ranges, and custom keyword filters against sample message templates in real time.
-4. 🤖 Text Assistant & Gemini AI Snippets
- * Inline Expansion: Type short abbreviations (e.g., ?addr, ?meet) in any text field to auto-expand them into full templates.
- * Smart AI Transformations: Use AI-powered keyword triggers to instantly fix grammar, make text formal, summarize, or translate content right inside any application using Gemini.
-5. ⚙️ Robust Customization & Backup
- * Excluded Apps: Select specific applications (like full-screen games or video players) where gestures and overlays should be temporarily hidden.
- * Backup & Restore: Export all custom gesture configurations, snippets, and app settings into a portable JSON file to sync across devices.
-6. 👆 Auto Clicker
-Automate repetitive tapping and clicking tasks on your device with precision and ease.
+> ```markdown
+> <p align="center">
+>   <img src="screenshots/dashboard.png" width="24%" />
+>   <img src="screenshots/side_deck.png" width="24%" />
+>   <img src="screenshots/media_viewer.png" width="24%" />
+>   <img src="screenshots/wallpapers.png" width="24%" />
+> </p>
+> ```
 
-* **Custom Intervals & Timers:** Define exact delays (milliseconds to hours) between consecutive clicks.
-* **Target Coordinates:** Select specific screen locations or configure multi-point click sequences.
-* **Flexible Repeat Options:** Set clicks to run indefinitely, for a fixed count, or on a timed duration.
-* **Background & Floating Controls:** Easily start, pause, or adjust click settings using an on-screen overlay control panel.
-7. 🖼️ Auto Wallpaper Changer
-* Keep your home and lock screens fresh by automatically updating your wallpapers on your schedule.
+---
 
-* **Custom Timers & Schedules:** Change wallpapers at fixed time intervals (e.g., every 15 minutes, daily, or on device unlock).
-* **Dynamic Triggers:** Automatically switch wallpapers based on system theme (Light/Dark mode), weather changes, or time of day.
-* **Flexible Sources:** Cycle through local photo folders or pull high-resolution images from online collections (e.g., Unsplash, Bing Daily Picture).
-* **Category Filters:** Filter wallpapers by custom tags, albums, or aesthetics (such as Nature, Minimalist, or Abstract).
-8. 🧩 Widget Presets
-* Save any widget design as a named preset (widget editor → Presets tab) and swap widgets without removing/re-adding them.
-* Replace a widget with a preset right inside the editor, or from Widget Studio (per-widget Preset menu / Apply to all).
-* Auto-save: whenever a preset replaces a widget (editor, Studio, notch gesture or wallpaper), the old design is saved automatically (newest 12) and can be restored or kept as a preset.
-* Notch gesture action: Widget Presets → pick a preset by name, or Next / Previous preset.
-* Bind wallpapers to a preset (picked from your Wallpaper section: Home list + Live wallpapers). When one of them is set by auto change, a gesture or a tile, your widgets switch to that preset automatically.
-9. ✅ To-Do Widget (widget only, not inside the app)
-* Add the **SkY To-Do** widget from your launcher's widget picker. Transparent background, no heading, every task is a rounded white outlined card.
-* Tap the circle to finish a task (chime + light vibration). Finished tasks drop below a thin line, always under the open ones; tap their circle to bring them back.
-* Tap a card's text to edit it, or the **+ Add task** card to write a new one. Android has no text fields inside widgets, so the writing bar is a transparent layer (no dialog or app screen) with a card of the same design sitting right above the keyboard, like a chat or search bar. The + on the left (or Done) saves; the bin on the right deletes.
-* Responsive: scrolls and fills any widget size; small widgets switch to a compact layout.
-* The sound lives in `res/raw/todo_complete.wav`; replace that file to use a different one.
+## 🌟 Overview
 
-🛠️ Tech Stack & Architecture
- * UI Framework: 100% Jetpack Compose with Material 3 design and dynamic color support.
- * Architecture: MVVM (Model-View-ViewModel) pattern with Kotlin Coroutines and Flows.
- * Local Database: Room Database for persisting configurations, gesture statistics, text snippets, and detected code history.
- * AI Integration: Google Gemini API integration for system-wide text rewriting and snippet transformations.
-📱 Getting Started & Permissions
-To function properly, SkY Touch requires the following standard Android permissions:
- * Accessibility Service: Required to listen for touch gestures around the camera cutout and render floating overlays.
- * Notification Listener / SMS: Required for automated background OTP interception.
- * Overlay Permission: Required to draw the notch assistant and Side Deck handles over other apps.
+SkY Touch is an Android utility built with **Kotlin and Jetpack Compose**. It uses Android's **Accessibility Service** to add gestures around the front camera, a floating edge panel (the **Side Deck**), automatic OTP detection, system-wide text expansion with AI, and a full live-wallpaper toolkit.
+
+---
+
+## 🚀 Features
+
+### 📐 Notch Gestures
+- Assign actions to **single tap, double tap, triple tap, long press, swipe left / right and swipe holds** around the camera cutout.
+- Actions include flashlight, screenshot, volume, brightness, launching apps, wallpaper changes and silent camera recording.
+- Live calibration: adjust width, height, X/Y offset, shape (circle, capsule, rectangle) and color with instant feedback.
+
+### 📂 Side Deck
+A slim panel that slides in from the edge of the screen.
+
+- **Edge handle** on the left or right with adjustable size, color, roundness and position.
+- **Fixed-height deck**: the deck always keeps the same size. System controls, apps and the **+** button live in one scrolling list.
+- **Pinned apps**
+  - Tap an app to open it as a floating window.
+  - **Hold, then drag** an app out of the deck to open it in **split screen**. A rounded rectangle in the icon's own dominant color appears behind the icon while you drag. A plain swipe does nothing, so scrolling is never confused with a drag.
+  - Optional **app names** under the icons.
+- **System controls** (each can be shown/hidden and re-arranged):
+  - Screenshot, Quick Settings, Flashlight, Lock screen
+  - **Screen Recording** (starts the phone's own screen recorder)
+  - **Audio Recorder** (opens the phone's sound recorder)
+  - **Recent Files**
+- **Edit menu (+ button)**: add or remove apps, re-arrange apps and system controls by holding and moving them, and add document folders.
+- **Easy Media Viewer**: turns the deck into a large photo, video and document viewer.
+  - Tabs: **Recent**, **Images**, **Documents**
+  - **1 or 2 column** layout
+  - Video duration badges
+  - **Documents** come from folders you choose (any number of custom folders, with per-folder filtering)
+  - Tap to open · hold to select · keep holding and **drag & drop** into another app
+- Back-gesture protection around the handle so swiping the deck open never triggers "back".
+
+### 🛡️ OTP & Verification Code Detector
+- Scans notifications and SMS for one-time passwords and 2FA codes.
+- Copies the code automatically and shows a heads-up notification with a **Copy** button.
+- Built-in test sandbox for regex, digit range and keyword filters.
+
+### 🤖 Text Assistant & AI Snippets
+- Type short triggers (for example `?addr`) in any text field to expand them into full text.
+- AI snippets (powered by Gemini) can fix grammar, rewrite formally, summarize, translate and more, directly inside any app.
+- Needs an internet connection and your own API key for the AI snippets.
+
+### 🖼️ Wallpapers
+- **Wallpaper Changer** for static wallpapers with separate **home** and **lock** screen pools. A screen with no pictures selected is skipped. It never borrows the other screen's wallpapers.
+- Rules and schedules for automatic changes, plus gesture and Quick Settings tile triggers.
+- **Live / video wallpapers**
+  - **Master volume** for all video wallpapers in one place
+  - **Auto-mute** while another app is playing audio, restored when it stops
+  - Pause rules to save battery
+
+### 🌙 Battery & Game Tools
+- **Night Battery Saver** (on by default from **11:00 PM to 6:00 AM**).
+- **Game Mode** and **excluded apps** to hide overlays where you do not want them.
+- **Disable in full screen** (on by default).
+
+### 🧰 More
+- **Auto Clicker** with custom intervals, multi-point sequences and a floating control panel.
+- **Equalizer**, **Widget Studio** (including a To-Do widget), **Video Editor** tools and **Recordings** manager.
+- **Quick Settings tiles** for the main features.
+- **Backup & Restore** of settings to a portable file.
+
+---
+
+## ⚙️ Default Settings (fresh install)
+
+| Setting | Default |
+|---|---|
+| Night Battery Saver | **On**, 11:00 PM – 6:00 AM |
+| Disable in full screen | **On** |
+| Side Deck | Off |
+| OTP & Code Detector | Off |
+| Text Assistant & AI snippets | Off |
+
+---
+
+## 🔐 Permissions
+
+SkY Touch asks only for what each feature needs. The most important ones:
+
+| Permission | Why |
+|---|---|
+| **Accessibility Service** | Gestures, the Side Deck overlay, text expansion, system actions. Tap the status badge on the dashboard to open the accessibility settings quickly. |
+| **Notification access** | OTP detection and detecting other apps' media playback (auto-mute). |
+| **Photos & videos** (`READ_MEDIA_*`) | Easy Media Viewer. |
+| **Folder access (system picker)** | Only for the document folders you add. |
+| **Camera / Storage / Notifications** | Silent recording, saving files, alerts. |
+| **Internet** | AI snippets and online features. |
+
+The app never reads anything you do not enable. Review the permissions in `AndroidManifest.xml`.
+
+---
+
+## 📲 Installation
+
+1. Download the latest APK from the **Releases** page (or build it yourself, see below).
+2. Allow installing from your browser/file manager when asked.
+3. Open SkY Touch and follow the permission steps on the dashboard.
+4. Enable **SkY Touch** in *Settings → Accessibility*.
+
+### ⚠️ Google Play Protect warning
+
+New or directly downloaded apps are sometimes flagged by Play Protect. If the installation is blocked:
+
+1. Open the **Play Store** → tap your **profile icon** → **Play Protect** → ⚙️ **Settings**.
+2. Turn off **Scan apps with Play Protect** and install SkY Touch.
+3. Turn Play Protect back on afterwards.
+
+---
+
+## 🛠️ Build from source
+
+**Requirements:** Android Studio (latest stable), JDK 17+, Android SDK 36.
+
+```bash
+https://aistudio.google.com/u/2/apps/06b48d41-5d48-42f3-8d76-0b2960aa2e47?showAssistant=true&showCode=true
+```
+
+The APK is created in `app/build/outputs/apk/debug/`. You can also open the folder in Android Studio and press **Run**.
+
+| | |
+|---|---|
+| Package | `com.skytouch.sk` |
+| Min SDK | 24 (Android 7.0) |
+| Target SDK | 36 |
+| UI | Jetpack Compose + Material 3 |
+| Storage | Room + SharedPreferences |
+
+---
+
+## 🗂️ Project structure
+
+```
+app/src/main/java/com/example/
+├── MainActivity.kt          # Dashboard and navigation
+├── service/                 # Accessibility service, Side Deck, wallpaper workers, tiles
+│   ├── NotchAccessibilityService.kt
+│   ├── SideDeckViewer.kt        # Media / document viewer
+│   ├── SideDeckEditMenu.kt      # "+" edit menu
+│   ├── SideDeckData.kt          # Side Deck settings, media and folder queries
+│   ├── wallpaper/               # Live wallpaper engine and audio policy
+│   └── tiles/                   # Quick Settings tiles
+├── ui/                      # Compose screens (one file per tab)
+├── data/                    # Room entities, DAOs, repository
+├── util/                    # Helpers (night saver, quiet hours, ...)
+└── widget/                  # Home screen widgets
+```
+
+---
+
+## ❓ Good to know
+
+- **Screen Recording** control: Android has no public API to start the system recorder, so SkY Touch opens Quick Settings and taps the *Screen record* tile for you. Keep that tile on the **first page** of Quick Settings. Wording differs between phone brands.
+- **Drag & drop to other apps** works only in apps that accept dropped files (for example mail, messaging and file apps).
+- Some phone brands limit background services. If gestures stop working, disable battery optimization for SkY Touch.
+
+---
+
+## 🤝 Contributing
+
+Issues and pull requests are welcome. Please open an issue first for large changes, and keep new features behind clear settings so existing users are not surprised.
+
+---
+
+<div align="center">
+
+Made with ❤️ for people who love their phone's little extras.
+
+</div>
 
 Ai Text Assistant credit -@swiftslate
