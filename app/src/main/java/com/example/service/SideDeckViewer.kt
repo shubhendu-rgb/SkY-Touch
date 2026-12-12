@@ -21,10 +21,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.example.R
 import kotlin.math.abs
 
 /**
- * The Side Deck "Easy Media Viewer": big photo / video tiles, a Documents view fed by the folders the user
+ * The Side Deck "Easy Media Viewer": big photo / video tiles, a Files view fed by the folders the user
  * added, and a Recent view that mixes both.
  *  - tap opens an item,
  *  - hold selects it (tap more to add / remove),
@@ -67,10 +68,10 @@ class SideDeckViewer(
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
-    private val colButton = TextView(context).apply {
-        setTextColor(Color.WHITE)
-        textSize = 18f
-        gravity = Gravity.CENTER
+    private val colButton = ImageView(context).apply {
+        setColorFilter(Color.WHITE)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
         background = sdRoundedBg(Color.parseColor("#26FFFFFF"), 16 * density)
         setOnClickListener { onColumnsToggle(if (columns == 1) 2 else 1) }
     }
@@ -84,8 +85,7 @@ class SideDeckViewer(
         setOnClickListener { clearSelection() }
     }
     private val contentHolder = FrameLayout(context)
-    private val tabIcons = ArrayList<TextView>()
-    private val tabLabels = ArrayList<TextView>()
+    private val tabIcons = ArrayList<ImageView>()
     private val tabButtons = ArrayList<View>()
 
     val view: LinearLayout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -112,30 +112,26 @@ class SideDeckViewer(
         view.addView(View(context).apply { setBackgroundColor(Color.parseColor("#22FFFFFF")) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = (6 * density).toInt() })
         val tabBar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        // Icon-only tabs (Material icons, no labels)
         val defs = listOf(
-            Triple(TAB_RECENT, "\uD83D\uDD52", "Recent"),
-            Triple(TAB_IMAGES, "\uD83D\uDDBC\uFE0F", "Images"),
-            Triple(TAB_DOCS, "\uD83D\uDCC4", "Documents")
+            Triple(TAB_RECENT, R.drawable.ic_tab_recent, "Recent"),
+            Triple(TAB_IMAGES, R.drawable.ic_tab_image, "Images"),
+            Triple(TAB_DOCS, R.drawable.ic_tab_files, "Files")
         )
-        defs.forEach { (id, icon, label) ->
-            val iconTv = TextView(context).apply { text = icon; textSize = 19f; gravity = Gravity.CENTER }
-            val labelTv = TextView(context).apply {
-                text = label
-                textSize = 9.5f
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setTextColor(Color.WHITE)
+        defs.forEach { (id, iconRes, desc) ->
+            val iconTv = ImageView(context).apply {
+                setImageResource(iconRes)
+                setColorFilter(Color.WHITE)
+                contentDescription = desc
+                scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            val btn = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(0, (6 * density).toInt(), 0, (2 * density).toInt())
-                addView(iconTv)
-                addView(labelTv)
+            val btn = FrameLayout(context).apply {
+                setPadding(0, (4 * density).toInt(), 0, (2 * density).toInt())
+                addView(iconTv, FrameLayout.LayoutParams((26 * density).toInt(), (26 * density).toInt(), Gravity.CENTER))
                 setOnClickListener { showTab(id) }
             }
-            tabIcons.add(iconTv); tabLabels.add(labelTv); tabButtons.add(btn)
-            tabBar.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            tabIcons.add(iconTv); tabButtons.add(btn)
+            tabBar.addView(btn, LinearLayout.LayoutParams(0, (40 * density).toInt(), 1f))
         }
         view.addView(tabBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -176,14 +172,16 @@ class SideDeckViewer(
         titleView.text = when (tab) {
             TAB_RECENT -> "Recent files"
             TAB_IMAGES -> "Images"
-            else -> "Documents"
+            else -> "Files"
         }
-        colButton.text = if (columns == 1) "\u229E" else "\u25AD"
-        colButton.visibility = if (tab == TAB_DOCS) View.GONE else View.VISIBLE
+        // shows the layout you will switch to
+        colButton.setImageResource(if (columns == 1) R.drawable.ic_columns_grid else R.drawable.ic_columns_single)
+        colButton.contentDescription = if (columns == 1) "Two columns" else "One column"
+        colButton.visibility = View.VISIBLE
         tabButtons.forEachIndexed { i, b ->
             val on = i == tab
-            b.alpha = if (on) 1f else 0.5f
-            tabLabels[i].setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            tabIcons[i].alpha = if (on) 1f else 0.5f
+            b.background = if (on) sdRoundedBg(Color.parseColor("#26FFFFFF"), 14 * density) else null
         }
     }
 
@@ -241,7 +239,7 @@ class SideDeckViewer(
     private fun renderImages(token: Int) {
         val (scroll, grid) = newGridScroll()
         if (!SideDeckMedia.hasPermission(context)) {
-            addGridMessage(grid, "Allow photo & video access.\nTap to open SkY Touch.") { onNeedPermission() }
+            addGridMessage(grid, "Allow photo access.\nTap to open SkY Touch.") { onNeedPermission() }
             return
         }
         var loaded = 0
@@ -253,14 +251,14 @@ class SideDeckViewer(
             loading = true
             val offset = loaded
             Thread {
-                val items = SideDeckMedia.query(context, offset, pageSize)
+                val items = SideDeckMedia.query(context, offset, pageSize, includeVideos = false)
                 handler.post {
                     if (token != renderToken) return@post
                     loading = false
                     if (items.size < pageSize) end = true
                     loaded += items.size
                     items.forEach { addTile(grid, it) }
-                    if (loaded == 0) addGridMessage(grid, "No photos or videos found")
+                    if (loaded == 0) addGridMessage(grid, "No images found")
                 }
             }.start()
         }
@@ -336,11 +334,12 @@ class SideDeckViewer(
             bottomMargin = (6 * density).toInt()
         })
 
-        val listCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        // Same preview tiles as the Recent tab (photos and videos in the folders show a real preview)
+        val grid = GridLayout(context).apply { columnCount = columns }
         col.addView(ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(listCol, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(grid, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         fun chip(label: String, on: Boolean, onClick: () -> Unit): TextView = TextView(context).apply {
@@ -354,30 +353,15 @@ class SideDeckViewer(
         }
 
         fun fill() {
-            listCol.removeAllViews()
+            grid.removeAllViews()
             itemViews.clear()
             val items = folders
                 .filter { docFilter == null || it.uri == docFilter }
                 .flatMap { synchronized(docCache) { docCache[it.uri] } ?: emptyList() }
                 .sortedByDescending { it.dateMs }
                 .take(250)
-            if (items.isEmpty()) {
-                listCol.addView(TextView(context).apply {
-                    text = "No files in this folder"
-                    setTextColor(Color.parseColor("#B8FFFFFF"))
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    setPadding(0, (16 * density).toInt(), 0, 0)
-                })
-            } else {
-                items.forEach { item ->
-                    val row = docRow(item)
-                    listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (56 * density).toInt()).apply {
-                        bottomMargin = (6 * density).toInt()
-                    })
-                    registerItem(item, row)
-                }
-            }
+            if (items.isEmpty()) addGridMessage(grid, "No files in this folder")
+            else items.forEach { addTile(grid, it) }
         }
 
         fun buildChips() {
@@ -391,13 +375,7 @@ class SideDeckViewer(
         }
         buildChips()
 
-        listCol.addView(TextView(context).apply {
-            text = "Loading…"
-            setTextColor(Color.parseColor("#B8FFFFFF"))
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(0, (16 * density).toInt(), 0, 0)
-        })
+        addGridMessage(grid, "Loading…")
         Thread {
             folders.forEach { f ->
                 val has = synchronized(docCache) { docCache.containsKey(f.uri) }
@@ -478,57 +456,51 @@ class SideDeckViewer(
         val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         tile.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         tile.addView(badge)
-        tile.addView(TextView(context).apply {
+        if (item.mime.startsWith("video/")) {
+            tile.addView(TextView(context).apply {
+                text = "\u25B6"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                gravity = Gravity.CENTER
+                background = sdRoundedBg(Color.parseColor("#99000000"), 14 * density)
+            }, FrameLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt(), Gravity.TOP or Gravity.START).apply {
+                leftMargin = (8 * density).toInt(); topMargin = (8 * density).toInt()
+            })
+        }
+        val isVisualMedia = item.mime.startsWith("image/") || item.mime.startsWith("video/")
+        val infoBar = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#88000000"))
+            setPadding((6 * density).toInt(), (3 * density).toInt(), (6 * density).toInt(), (3 * density).toInt())
+        }
+        infoBar.addView(TextView(context).apply {
             text = item.name
             setTextColor(Color.WHITE)
             textSize = 10f
-            maxLines = 2
+            maxLines = if (isVisualMedia) 2 else 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setBackgroundColor(Color.parseColor("#88000000"))
-            setPadding((6 * density).toInt(), (3 * density).toInt(), (6 * density).toInt(), (3 * density).toInt())
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        })
+        // size and date only for real files (not for photos and videos)
+        if (!isVisualMedia) {
+            val meta = listOf(SideDeckFormat.size(item.size), SideDeckFormat.date(item.dateMs))
+                .filter { it.isNotEmpty() }.joinToString(" \u00B7 ")
+            if (meta.isNotEmpty()) {
+                infoBar.addView(TextView(context).apply {
+                    text = meta
+                    setTextColor(Color.parseColor("#B3FFFFFF"))
+                    textSize = 9f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+            }
+        }
+        // photos and videos show only the preview, no name bar
+        if (!isVisualMedia) tile.addView(infoBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         tile.addView(overlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         SideDeckMedia.loadThumb(context, handler, item, w, h) { bmp ->
             if (bmp != null) { img.setImageBitmap(bmp); badge.visibility = View.GONE }
         }
         return tile
-    }
-
-    private fun docRow(item: FileItem): FrameLayout {
-        val row = FrameLayout(context).apply {
-            background = sdRoundedBg(Color.parseColor("#1FFFFFFF"), 14 * density)
-            outlineProvider = roundOutline(14f)
-            clipToOutline = true
-        }
-        val content = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
-        }
-        val badgeHolder = FrameLayout(context)
-        badgeHolder.addView(extBadge(item, 38, 11f))
-        content.addView(badgeHolder, LinearLayout.LayoutParams((38 * density).toInt(), (38 * density).toInt()))
-        val texts = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((8 * density).toInt(), 0, 0, 0)
-        }
-        texts.addView(TextView(context).apply {
-            text = item.name
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        texts.addView(TextView(context).apply {
-            text = listOf(SideDeckFormat.size(item.size), SideDeckFormat.date(item.dateMs)).filter { it.isNotEmpty() }.joinToString(" \u00B7 ")
-            setTextColor(Color.parseColor("#99FFFFFF"))
-            textSize = 10f
-            maxLines = 1
-        })
-        content.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        row.addView(overlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        return row
     }
 
     private fun addTile(grid: GridLayout, item: FileItem) {

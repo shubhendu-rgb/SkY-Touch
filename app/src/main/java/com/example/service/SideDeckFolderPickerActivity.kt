@@ -10,7 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 
 /**
  * Invisible helper: opens the system folder picker, remembers the chosen folder for the Side Deck
- * Documents view, then brings the deck back.
+ * Files view, then brings the deck back.
  */
 class SideDeckFolderPickerActivity : ComponentActivity() {
 

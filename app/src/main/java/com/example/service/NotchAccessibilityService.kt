@@ -42,6 +42,7 @@ import android.graphics.Outline
 import android.view.ViewOutlineProvider
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.HorizontalScrollView
@@ -2378,14 +2379,21 @@ class NotchAccessibilityService : AccessibilityService() {
         val mediaMode = forceViewer || SideDeckPrefs.isMediaViewer(this)
         val showAppNames = SideDeckPrefs.showAppNames(this)
         val columns = SideDeckPrefs.columns(this)
+        val appCols = SideDeckPrefs.appColumns(this)
+        val widthScale = SideDeckPrefs.deckWidthPercent(this) / 100f
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
         val deckEdgePx = (sideDeckConfig.deckEdgeDistanceDp * density).toInt()
+        val maxDeckW = screenW - deckEdgePx - (16 * density).toInt()
         fun viewerWidth(cols: Int): Int =
-            minOf(((if (cols == 1) 184 else 308) * density).toInt(), screenW - deckEdgePx - (16 * density).toInt())
-        val dockWidth = if (mediaMode) viewerWidth(columns) else ((if (showAppNames) 84 else 64) * density).toInt()
-        // The deck always has the same height; the content inside scrolls.
-        val deckHeight = (screenH * 0.78f).toInt()
+            minOf(((if (cols == 1) 184 else 308) * widthScale * density).toInt(), maxDeckW)
+        // 1 column: the classic slim deck. 2 columns: room for two app icons side by side.
+        val baseAppsDp = if (appCols == 1) (if (showAppNames) 84 else 64) else (if (showAppNames) 148 else 116)
+        val minAppsDp = 20 + appCols * 44
+        val dockWidth = if (mediaMode) viewerWidth(columns)
+        else minOf(((baseAppsDp * widthScale).coerceAtLeast(minAppsDp.toFloat()) * density).toInt(), maxDeckW)
+        // The deck always has the same height (set in the deck settings); the content inside scrolls.
+        val deckHeight = (screenH * SideDeckPrefs.deckHeightPercent(this) / 100f).toInt()
 
         val root = FrameLayout(this)
         val windowParams = WindowManager.LayoutParams().apply {
@@ -2398,9 +2406,9 @@ class NotchAccessibilityService : AccessibilityService() {
             gravity = Gravity.CENTER
         }
 
-        // Frosted / dark translucent backdrop
+        // Invisible backdrop: the screen is no longer dimmed, but tapping outside the deck still closes it
         val backdrop = View(this).apply {
-            setBackgroundColor(Color.argb(120, 10, 10, 18))
+            setBackgroundColor(Color.TRANSPARENT)
             setOnClickListener {
                 closeSideDeckPanel()
             }
@@ -2418,7 +2426,18 @@ class NotchAccessibilityService : AccessibilityService() {
             }
             background = dockBg
             elevation = 20f * density
-            setPadding((10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt())
+            // Vertical padding of the apps deck lives inside the scrolling list, so icons that scroll out of the
+            // deck are cut by the rounded corners (same radius as the deck) instead of by a straight line.
+            val vPad = if (mediaMode) (14 * density).toInt() else 0
+            setPadding((10 * density).toInt(), vPad, (10 * density).toInt(), vPad)
+            val deckRadiusPx = sideDeckConfig.deckRoundnessDp * density
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val r = minOf(deckRadiusPx, minOf(view.width, view.height) / 2f)
+                    outline.setRoundRect(0, 0, view.width, view.height, r)
+                }
+            }
+            clipToOutline = true
         }
 
         val dockParams = FrameLayout.LayoutParams(dockWidth, deckHeight).apply {
@@ -2439,6 +2458,36 @@ class NotchAccessibilityService : AccessibilityService() {
         val scrollContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, (14 * density).toInt(), 0, (14 * density).toInt())
+        }
+        // Layout helpers for the 1 / 2 column apps deck
+        val cellWidthPx = ((dockWidth - (20 * density).toInt()) / appCols).coerceAtLeast(1)
+        var toolsGrid: GridLayout? = null
+        var appsGrid: GridLayout? = null
+        fun addToGrid(grid: GridLayout, v: View) {
+            val holder = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                clipChildren = false
+                addView(v)
+            }
+            grid.addView(holder, GridLayout.LayoutParams().apply { width = cellWidthPx })
+        }
+        fun addDeckTool(v: View) {
+            if (appCols == 1) { scrollContent.addView(v); return }
+            val g = toolsGrid ?: GridLayout(this).apply { columnCount = appCols }.also {
+                toolsGrid = it
+                scrollContent.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            addToGrid(g, v)
+        }
+        fun addDeckApp(v: View) {
+            if (appCols == 1) { scrollContent.addView(v); return }
+            val g = appsGrid ?: GridLayout(this).apply { columnCount = appCols }.also {
+                appsGrid = it
+                scrollContent.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            addToGrid(g, v)
         }
         if (!mediaMode) {
             val deckScroll = ScrollView(this).apply {
@@ -2449,7 +2498,7 @@ class NotchAccessibilityService : AccessibilityService() {
             dock.addView(deckScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
 
-        // 2a. Media Viewer: photos, videos and documents (created first so the Recent Files control can reach it)
+        // 2a. Media Viewer: photos, videos and files (created first so the Recent Files control can reach it)
         if (mediaMode) {
             val sidePad = (20 * density).toInt()
 
@@ -2517,7 +2566,7 @@ class NotchAccessibilityService : AccessibilityService() {
             val visibleToolIds = SideDeckPrefs.visibleTools(this)
             visibleToolIds.forEach { id ->
                 createDeckTool(id, 42, false)?.let { tv ->
-                    scrollContent.addView(tv)
+                    addDeckTool(tv)
                     animatedViews.add(tv)
                 }
             }
@@ -2541,7 +2590,6 @@ class NotchAccessibilityService : AccessibilityService() {
         }
 
         // 2. Bottom Group (Pinned Apps), scrollable so any number of apps can be reached
-        val appsColumn = scrollContent
         if (!mediaMode && sideDeckConfig.showShortcutApps) {
             val userPinned = sideDeckConfig.pinnedAppPackages
                 .split(",")
@@ -2830,10 +2878,11 @@ class NotchAccessibilityService : AccessibilityService() {
                             }
                         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                     }
-                    appsColumn.addView(cell, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    cell.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    addDeckApp(cell)
                     animatedViews.add(cell)
                 } else {
-                    appsColumn.addView(appIconView)
+                    addDeckApp(appIconView)
                     animatedViews.add(appIconView)
                 }
             }
@@ -3135,7 +3184,7 @@ class NotchAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Opens the folder picker (an invisible helper screen) so a folder can be added to the Documents view. */
+    /** Opens the folder picker (an invisible helper screen) so a folder can be added to the Files view. */
     private fun launchFolderPicker() {
         removeSideDeckPanel()
         restoreSideDeckHandle()

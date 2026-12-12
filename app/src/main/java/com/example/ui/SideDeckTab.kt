@@ -63,6 +63,9 @@ fun SideDeckTab(
     var mediaViewerMode by remember { mutableStateOf(SideDeckPrefs.isMediaViewer(context)) }
     var mediaColumns by remember { mutableStateOf(SideDeckPrefs.columns(context)) }
     var showAppNames by remember { mutableStateOf(SideDeckPrefs.showAppNames(context)) }
+    var appColumns by remember { mutableStateOf(SideDeckPrefs.appColumns(context)) }
+    var deckWidthPercent by remember { mutableFloatStateOf(SideDeckPrefs.deckWidthPercent(context).toFloat()) }
+    var deckHeightPercent by remember { mutableFloatStateOf(SideDeckPrefs.deckHeightPercent(context).toFloat()) }
     var docFolders by remember { mutableStateOf(SideDeckPrefs.folders(context)) }
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -1253,10 +1256,10 @@ fun SideDeckTab(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Document folders for the media viewer
-                    Text("Document folders", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    // Folders for the Files tab of the media viewer
+                    Text("File folders", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Folders shown in the Documents tab of the media viewer. You can also add them from the + button of the deck.",
+                        "Folders shown in the Files tab of the media viewer. You can also add them from the + button of the deck.",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1320,6 +1323,85 @@ fun SideDeckTab(
                             modifier = Modifier.testTag("switch_show_app_names")
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Apps layout: 1 or 2 columns
+                    Text("Apps layout", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Show the apps and controls of the deck in one column or two columns.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1 to "1 column", 2 to "2 columns").forEach { (count, label) ->
+                            val on = appColumns == count
+                            val change = {
+                                appColumns = count
+                                SideDeckPrefs.setAppColumns(context, count)
+                            }
+                            if (on) {
+                                Button(onClick = change, modifier = Modifier.testTag("btn_app_columns_$count")) { Text(label, fontSize = 12.sp) }
+                            } else {
+                                OutlinedButton(onClick = change, modifier = Modifier.testTag("btn_app_columns_$count")) { Text(label, fontSize = 12.sp) }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Deck width
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Deck Width", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Makes the whole deck narrower or wider", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("${deckWidthPercent.roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = deckWidthPercent,
+                        onValueChange = { deckWidthPercent = it },
+                        onValueChangeFinished = { SideDeckPrefs.setDeckWidthPercent(context, deckWidthPercent.roundToInt()) },
+                        valueRange = SideDeckPrefs.WIDTH_MIN.toFloat()..SideDeckPrefs.WIDTH_MAX.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        modifier = Modifier.testTag("slider_deck_width")
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Deck length (height)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Deck Length", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("How tall the deck is, as a share of the screen height", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("${deckHeightPercent.roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = deckHeightPercent,
+                        onValueChange = { deckHeightPercent = it },
+                        onValueChangeFinished = { SideDeckPrefs.setDeckHeightPercent(context, deckHeightPercent.roundToInt()) },
+                        valueRange = SideDeckPrefs.HEIGHT_MIN.toFloat()..SideDeckPrefs.HEIGHT_MAX.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        modifier = Modifier.testTag("slider_deck_length")
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 

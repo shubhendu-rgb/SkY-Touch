@@ -75,7 +75,7 @@ object UpdateChecker {
         }
     }
 
-    /** "v8.6", "V8.6-beta", "SkY Touch 8.6" -> "8.6" */
+    /** "v8.7", "V8.7-beta", "SkY Touch 8.7" -> "8.7" */
     private fun normalizeVersion(raw: String): String {
         val match = Regex("""\d+(\.\d+)*""").find(raw)
         return match?.value ?: "0"

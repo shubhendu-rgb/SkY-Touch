@@ -26,7 +26,7 @@ class ToolRowSpec(val id: String, val label: String, val iconRes: Int, val color
  * The "+" edit menu of the Side Deck:
  *  - system controls: show / hide and re-arrange,
  *  - your apps: remove and re-arrange,
- *  - document folders for the media viewer,
+ *  - file folders for the media viewer,
  *  - add more apps.
  * Re-arranging works by holding a row, then moving it up or down.
  */
@@ -271,7 +271,7 @@ class SideDeckEditMenu(
         appGroup.rows = appRows
 
         // ---------- document folders ----------
-        list.addView(sectionTitle("Document folders", "Shown in the Documents tab of the media viewer"))
+        list.addView(sectionTitle("File folders", "Shown in the Files tab of the media viewer"))
         folders.forEach { f ->
             val row = baseRow()
             row.addView(TextView(context).apply {

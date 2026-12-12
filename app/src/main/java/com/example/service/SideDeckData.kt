@@ -65,6 +65,9 @@ object SideDeckPrefs {
     private const val KEY_TOOL_ORDER = "tool_order"
     private const val KEY_TOOL_HIDDEN = "tool_hidden"
     private const val KEY_FOLDERS = "doc_folders"
+    private const val KEY_APP_COLUMNS = "app_columns"
+    private const val KEY_DECK_WIDTH = "deck_width_percent"
+    private const val KEY_DECK_HEIGHT = "deck_height_percent"
 
     private fun p(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -77,6 +80,28 @@ object SideDeckPrefs {
     fun columns(context: Context): Int = p(context).getInt(KEY_COLUMNS, 1).coerceIn(1, 2)
     fun setColumns(context: Context, columns: Int) {
         p(context).edit().putInt(KEY_COLUMNS, columns.coerceIn(1, 2)).apply()
+    }
+
+    /** Layout of the apps / controls deck: 1 = one column, 2 = two columns. */
+    fun appColumns(context: Context): Int = p(context).getInt(KEY_APP_COLUMNS, 1).coerceIn(1, 2)
+    fun setAppColumns(context: Context, columns: Int) {
+        p(context).edit().putInt(KEY_APP_COLUMNS, columns.coerceIn(1, 2)).apply()
+    }
+
+    /** Deck width as a percentage of the normal width (85..150). */
+    const val WIDTH_MIN = 85
+    const val WIDTH_MAX = 150
+    fun deckWidthPercent(context: Context): Int = p(context).getInt(KEY_DECK_WIDTH, 100).coerceIn(WIDTH_MIN, WIDTH_MAX)
+    fun setDeckWidthPercent(context: Context, percent: Int) {
+        p(context).edit().putInt(KEY_DECK_WIDTH, percent.coerceIn(WIDTH_MIN, WIDTH_MAX)).apply()
+    }
+
+    /** Deck length (height) as a percentage of the screen height (40..95). */
+    const val HEIGHT_MIN = 40
+    const val HEIGHT_MAX = 95
+    fun deckHeightPercent(context: Context): Int = p(context).getInt(KEY_DECK_HEIGHT, 78).coerceIn(HEIGHT_MIN, HEIGHT_MAX)
+    fun setDeckHeightPercent(context: Context, percent: Int) {
+        p(context).edit().putInt(KEY_DECK_HEIGHT, percent.coerceIn(HEIGHT_MIN, HEIGHT_MAX)).apply()
     }
 
     fun showAppNames(context: Context): Boolean = p(context).getBoolean(KEY_APP_NAMES, false)
@@ -272,7 +297,10 @@ object SideDeckFormat {
 /** Photos and videos for the Side Deck viewer. */
 object SideDeckMedia {
     private val ioPool = Executors.newFixedThreadPool(3)
-    private val thumbCache = object : LruCache<String, Bitmap>(32 * 1024) {
+    // Bigger cache because previews are sharper now (about 1/6 of the app memory, 24..96 MB).
+    private val thumbCache = object : LruCache<String, Bitmap>(
+        ((Runtime.getRuntime().maxMemory() / 1024L) / 6L).toInt().coerceIn(24 * 1024, 96 * 1024)
+    ) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
@@ -291,7 +319,7 @@ object SideDeckMedia {
     }
 
     /** Newest photos and videos first. Call from a background thread. */
-    fun query(context: Context, offset: Int, limit: Int): List<FileItem> {
+    fun query(context: Context, offset: Int, limit: Int, includeVideos: Boolean = true): List<FileItem> {
         val out = ArrayList<FileItem>()
         try {
             val uri = MediaStore.Files.getContentUri("external")
@@ -305,11 +333,15 @@ object SideDeckMedia {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.MediaColumns.DURATION)
             }
             val projection = cols.toTypedArray()
-            val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
-            val args = arrayOf(
+            val selection = if (includeVideos) {
+                "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
+            } else {
+                "${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
+            }
+            val args = if (includeVideos) arrayOf(
                 MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
                 MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
-            )
+            ) else arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString())
             val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val bundle = Bundle().apply {
                     putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
@@ -359,40 +391,126 @@ object SideDeckMedia {
         return out
     }
 
-    /** Loads a thumbnail on a background thread and delivers it on the main thread. */
+    /** Previews are decoded at this multiple of the tile size so they stay sharp on high-density screens. */
+    private const val QUALITY = 1.7f
+
+    /**
+     * Loads a sharp preview on a background thread and delivers it on the main thread.
+     * Works for photos, videos and for image / video / PDF files that live in a picked folder.
+     */
     fun loadThumb(context: Context, handler: Handler, item: FileItem, w: Int, h: Int, onLoaded: (Bitmap?) -> Unit) {
-        val key = item.key + "_" + w
+        val tw = (w * QUALITY).toInt().coerceAtLeast(64)
+        val th = (h * QUALITY).toInt().coerceAtLeast(64)
+        val key = item.key + "_" + tw
         thumbCache.get(key)?.let { onLoaded(it); return }
         ioPool.execute {
             val bmp: Bitmap? = try {
-                when {
-                    item.kind == FileItem.KIND_DOC -> {
-                        val m = item.mime
-                        if (m.startsWith("image/") || m.startsWith("video/") || m == "application/pdf") {
-                            DocumentsContract.getDocumentThumbnail(context.contentResolver, item.uri, Point(w, h), null)
-                        } else null
-                    }
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
-                        context.contentResolver.loadThumbnail(item.uri, Size(w, h), null)
-                    else -> {
-                        @Suppress("DEPRECATION")
-                        if (item.kind == FileItem.KIND_VIDEO) {
-                            MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, item.mediaId, MediaStore.Video.Thumbnails.MINI_KIND, null)
-                        } else {
-                            MediaStore.Images.Thumbnails.getThumbnail(context.contentResolver, item.mediaId, MediaStore.Images.Thumbnails.MINI_KIND, null)
-                        }
-                    }
-                }
-            } catch (_: Exception) {
+                if (item.kind == FileItem.KIND_DOC) loadDocThumb(context, item, tw, th) else loadMediaThumb(context, item, tw, th)
+            } catch (_: Throwable) {
                 null
             }
             if (bmp != null) thumbCache.put(key, bmp)
             handler.post { onLoaded(bmp) }
         }
     }
+
+    private fun loadMediaThumb(context: Context, item: FileItem, tw: Int, th: Int): Bitmap? {
+        // Photos: decode the real picture at the wanted size (the system thumbnail is small and blurry when enlarged).
+        if (item.kind == FileItem.KIND_IMAGE) {
+            decodeImage(context, item.uri, tw, th)?.let { return it }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return context.contentResolver.loadThumbnail(item.uri, Size(tw, th), null)
+        }
+        @Suppress("DEPRECATION")
+        return if (item.kind == FileItem.KIND_VIDEO) {
+            MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, item.mediaId, MediaStore.Video.Thumbnails.MINI_KIND, null)
+        } else {
+            MediaStore.Images.Thumbnails.getThumbnail(context.contentResolver, item.mediaId, MediaStore.Images.Thumbnails.MINI_KIND, null)
+        }
+    }
+
+    private fun loadDocThumb(context: Context, item: FileItem, tw: Int, th: Int): Bitmap? {
+        val mime = item.mime
+        return when {
+            mime.startsWith("image/") ->
+                decodeImage(context, item.uri, tw, th) ?: providerThumb(context, item, tw, th)
+            mime.startsWith("video/") ->
+                providerThumb(context, item, tw, th) ?: videoFrame(context, item.uri, tw, th)
+            mime == "application/pdf" ->
+                providerThumb(context, item, tw, th) ?: pdfFirstPage(context, item.uri, tw)
+            else -> null
+        }
+    }
+
+    private fun providerThumb(context: Context, item: FileItem, tw: Int, th: Int): Bitmap? = try {
+        DocumentsContract.getDocumentThumbnail(context.contentResolver, item.uri, Point(tw, th), null)
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Decodes a picture so that it covers tw x th (the ImageView then centre-crops it). */
+    private fun decodeImage(context: Context, uri: Uri, tw: Int, th: Int): Bitmap? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+            android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                val ow = info.size.width
+                val oh = info.size.height
+                val scale = maxOf(tw / ow.toFloat(), th / oh.toFloat()).coerceAtMost(1f)
+                if (scale < 1f) decoder.setTargetSize((ow * scale).toInt().coerceAtLeast(1), (oh * scale).toInt().coerceAtLeast(1))
+            }
+        } else {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= tw && bounds.outHeight / (sample * 2) >= th) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun videoFrame(context: Context, uri: Uri, tw: Int, th: Int): Bitmap? {
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(context, uri)
+            val frame = r.getFrameAtTime(1_000_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: r.getFrameAtTime(0L)
+            if (frame != null && frame.width > tw * 2) {
+                val s = tw.toFloat() / frame.width
+                Bitmap.createScaledBitmap(frame, tw, (frame.height * s).toInt().coerceAtLeast(1), true)
+            } else frame
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { r.release() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun pdfFirstPage(context: Context, uri: Uri, tw: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return null
+        return try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
+                android.graphics.pdf.PdfRenderer(fd).use { renderer ->
+                    if (renderer.pageCount == 0) return@use null
+                    renderer.openPage(0).use { page ->
+                        val scale = tw.toFloat() / page.width
+                        val bmp = Bitmap.createBitmap(tw, (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bmp
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 }
 
-/** Files inside the folders the user added for the Documents view. */
+/** Files inside the folders the user added for the Files view. */
 object SideDeckDocs {
     /** Newest first. Call from a background thread. */
     fun list(context: Context, folder: SideDeckFolder, maxItems: Int = 300, maxDepth: Int = 2): List<FileItem> {

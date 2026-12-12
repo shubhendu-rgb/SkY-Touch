@@ -18,12 +18,9 @@ Notch gestures · Side Deck · OTP detector · Text Assistant & AI · Live wallp
 
 ## 📸 Screenshots
 
-<p align="center">
-  <img src="screenshots/dashboard.png" width="24%" alt="Dashboard" />
-  <img src="screenshots/side_deck.png" width="24%" alt="Side Deck" />
-  <img src="screenshots/media_viewer.png" width="24%" alt="Media viewer" />
-  <img src="screenshots/wallpapers.png" width="24%" alt="Wallpapers" />
-</p>
+| Dashboard | Side Deck | Media Viewer | Wallpapers |
+| :---: | :---: | :---: | :---: |
+| ![Dashboard](./screenshots/dashboard.png) | ![Side Deck](./screenshots/side_deck.png) | ![Media Viewer](./screenshots/media_viewer.png) | ![Wallpapers](./screenshots/wallpapers.png) |
 
 ---
 
