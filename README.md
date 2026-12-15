@@ -136,6 +136,26 @@ New or directly downloaded apps are sometimes flagged by Play Protect. If the in
 2. Turn off **Scan apps with Play Protect** and install SkY Touch.
 3. Turn Play Protect back on afterwards.
 
+### Allow Restricted Settings – Guide
+
+If Android blocks SkY Touch from enabling Accessibility or other special permissions, follow these steps:
+
+Step 1: Open your phone's Settings.
+
+Step 2: Go to Apps → See all apps.
+
+Step 3: Find and select SkY Touch.
+
+Step 4: Tap the three-dot menu (⋮) in the top-right corner.
+
+Step 5: Select Allow restricted settings.
+
+Step 6: Confirm using your phone's PIN, password, or fingerprint if requested.
+
+Step 7: Return to your app and enable the required permission.
+
+Note: Menu names may vary depending on your Android version and phone manufacturer. Only allow restricted settings if you trust.
+
 ---
 
 ## 🛠️ Build from source
