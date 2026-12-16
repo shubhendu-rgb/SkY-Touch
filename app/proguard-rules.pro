@@ -1,7 +1,7 @@
 # Add project specific ProGuard rules here.
 
-# Do safe dead-code shrinking without obfuscating class names or aggressive bytecode optimization
--dontoptimize
+# Shrink and optimise (R8 optimisation is what makes Compose scroll and animate smoothly in release builds);
+# class names stay readable.
 -dontobfuscate
 
 # Keep all application code completely intact and un-obfuscated
@@ -30,9 +30,7 @@
 }
 -keep class androidx.work.** { *; }
 
-# Keep Compose Runtime and Coroutines
--keep class androidx.compose.runtime.** { *; }
--keep class kotlinx.coroutines.** { *; }
+# Compose and coroutines ship their own consumer rules; keeping them whole stopped R8 from optimising them.
 
 # Keep OkHttp
 -keep class okhttp3.** { *; }

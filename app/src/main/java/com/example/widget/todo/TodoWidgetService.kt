@@ -45,7 +45,11 @@ private class TodoRowsFactory(
     override fun onDataSetChanged() = reload()
 
     private fun reload() {
-        val (active, done) = TodoStore.snapshot(context)
+        // Every widget shows only its own tasks
+        val list = if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) null
+        else TodoStore.snapshot(context, appWidgetId)
+        val active = list?.active.orEmpty()
+        val done = list?.done.orEmpty()
         // Open tasks first; completed tasks are always kept below them.
         rows = buildList {
             active.forEach { add(Row.Open(it)) }

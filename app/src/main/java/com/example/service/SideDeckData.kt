@@ -21,7 +21,9 @@ import android.util.LruCache
 import android.util.Size
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 internal fun sdRoundedBg(color: Int, radiusPx: Float): GradientDrawable =
     GradientDrawable().apply {
@@ -296,7 +298,18 @@ object SideDeckFormat {
 
 /** Photos and videos for the Side Deck viewer. */
 object SideDeckMedia {
-    private val ioPool = Executors.newFixedThreadPool(3)
+    /**
+     * Preview loader. The newest request runs first (last in, first out), so while scrolling fast the tiles you are
+     * looking at now load before the ones you already scrolled past. Requests nobody wants any more are skipped.
+     */
+    private val ioPool: ThreadPoolExecutor = ThreadPoolExecutor(
+        3, 3, 30L, TimeUnit.SECONDS,
+        object : LinkedBlockingDeque<Runnable>() {
+            override fun offer(e: Runnable): Boolean = offerFirst(e)
+            override fun add(e: Runnable): Boolean { addFirst(e); return true }
+            override fun put(e: Runnable) { putFirst(e) }
+        }
+    ).apply { allowCoreThreadTimeOut(true) }
     // Bigger cache because previews are sharper now (about 1/6 of the app memory, 24..96 MB).
     private val thumbCache = object : LruCache<String, Bitmap>(
         ((Runtime.getRuntime().maxMemory() / 1024L) / 6L).toInt().coerceIn(24 * 1024, 96 * 1024)
@@ -316,6 +329,35 @@ object SideDeckMedia {
         } else {
             granted(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+    }
+
+    /** Name + size of a file. Two entries with the same signature are the same photo or video. */
+    fun signature(name: String, size: Long): String = name.lowercase() + "|" + size
+
+    /**
+     * Signatures of every photo and video that MediaStore already lists. Files from the folders the user added
+     * that are in this set already show up as normal photo / video tiles, so they are not shown a second time.
+     * Light query (two columns only). Call from a background thread.
+     */
+    fun allSignatures(context: Context): HashSet<String> {
+        val out = HashSet<String>()
+        try {
+            val uri = MediaStore.Files.getContentUri("external")
+            val projection = arrayOf(MediaStore.Files.FileColumns.DISPLAY_NAME, MediaStore.Files.FileColumns.SIZE)
+            val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
+            val args = arrayOf(
+                MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+            )
+            context.contentResolver.query(uri, projection, selection, args, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val n = c.getString(0) ?: continue
+                    out.add(signature(n, c.getLong(1)))
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return out
     }
 
     /** Newest photos and videos first. Call from a background thread. */
@@ -392,18 +434,24 @@ object SideDeckMedia {
     }
 
     /** Previews are decoded at this multiple of the tile size so they stay sharp on high-density screens. */
-    private const val QUALITY = 1.7f
+    private const val QUALITY = 1.4f
 
     /**
      * Loads a sharp preview on a background thread and delivers it on the main thread.
      * Works for photos, videos and for image / video / PDF files that live in a picked folder.
      */
-    fun loadThumb(context: Context, handler: Handler, item: FileItem, w: Int, h: Int, onLoaded: (Bitmap?) -> Unit) {
+    fun loadThumb(
+        context: Context, handler: Handler, item: FileItem, w: Int, h: Int,
+        stillWanted: () -> Boolean = { true },
+        onLoaded: (Bitmap?) -> Unit
+    ) {
         val tw = (w * QUALITY).toInt().coerceAtLeast(64)
         val th = (h * QUALITY).toInt().coerceAtLeast(64)
         val key = item.key + "_" + tw
         thumbCache.get(key)?.let { onLoaded(it); return }
         ioPool.execute {
+            // the user already scrolled this tile away or closed the deck: do not waste time on it
+            if (!stillWanted()) { handler.post { onLoaded(null) }; return@execute }
             val bmp: Bitmap? = try {
                 if (item.kind == FileItem.KIND_DOC) loadDocThumb(context, item, tw, th) else loadMediaThumb(context, item, tw, th)
             } catch (_: Throwable) {

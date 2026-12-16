@@ -233,7 +233,7 @@ fun isAccessibilityServiceEnabled(context: Context, serviceClass: Class<*>): Boo
 }
 
 enum class ScreenType {
-    DASHBOARD, GESTURES, CALIBRATION, SIDE_DECK, CODE_DETECTION, TEXT_ASSISTANT, AUTOCLICK, ANALYTICS, DEVELOPER, RECORDINGS, VIDEO_EDITOR, NIGHT_SAVER, GAME_MODE, WIDGET_STUDIO, EXCLUDED_APPS, INSTRUCTIONS, BACKUP_RESTORE, WALLPAPER, LIVE_WALLPAPER, EQUALIZER
+    DASHBOARD, GESTURES, CALIBRATION, SIDE_DECK, CODE_DETECTION, TEXT_ASSISTANT, AUTOCLICK, ANALYTICS, DEVELOPER, RECORDINGS, VIDEO_EDITOR, NIGHT_SAVER, GAME_MODE, WIDGET_STUDIO, TODO_HISTORY, EXCLUDED_APPS, INSTRUCTIONS, BACKUP_RESTORE, WALLPAPER, LIVE_WALLPAPER, EQUALIZER
 }
 
 /**
@@ -256,6 +256,7 @@ fun parseScreenFromIntent(intent: Intent?): ScreenType? {
         "RECORDINGS" -> return ScreenType.RECORDINGS
         "VIDEO_EDITOR" -> return ScreenType.VIDEO_EDITOR
         "WIDGET_STUDIO" -> return ScreenType.WIDGET_STUDIO
+        "TODO_HISTORY" -> return ScreenType.TODO_HISTORY
     }
 
     // 2. Quick Settings Tile Long-Click (android.service.quicksettings.action.QS_TILE_PREFERENCES)
@@ -493,7 +494,7 @@ fun MainContentScreen(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = "v8.7",
+                                text = "v8.8",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -591,6 +592,15 @@ fun MainContentScreen(
                             scope.launch { drawerState.close() }
                         }
                     )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.History, contentDescription = null) },
+                        label = { Text("To-do History") },
+                        selected = currentScreen == ScreenType.TODO_HISTORY,
+                        onClick = {
+                            currentScreen = ScreenType.TODO_HISTORY
+                            scope.launch { drawerState.close() }
+                        }
+                    )
                     
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -679,6 +689,7 @@ fun MainContentScreen(
                                     ScreenType.NIGHT_SAVER -> "Night Battery Saver"
                                     ScreenType.GAME_MODE -> "Game Mode"
                                     ScreenType.WIDGET_STUDIO -> "Widget Studio"
+                                    ScreenType.TODO_HISTORY -> "To-do History"
                                     ScreenType.EXCLUDED_APPS -> "Excluded Apps"
                                     ScreenType.INSTRUCTIONS -> "Instructions"
                                     ScreenType.BACKUP_RESTORE -> "Backup & Restore"
@@ -839,6 +850,7 @@ fun MainContentScreen(
                             ScreenType.NIGHT_SAVER -> com.example.ui.NightBatterySaverTab()
                             ScreenType.GAME_MODE -> com.example.ui.GameModeTab()
                             ScreenType.WIDGET_STUDIO -> com.example.ui.WidgetStudioTab()
+                            ScreenType.TODO_HISTORY -> com.example.ui.TodoHistoryTab()
                             ScreenType.EXCLUDED_APPS -> ExcludedAppsTab(
                                 notchConfig = uiState.config,
                                 onConfigChange = { viewModel.updateConfig(it) }
@@ -948,7 +960,7 @@ fun AppHeader(
         shape = RoundedCornerShape(32.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1294,7 +1306,7 @@ fun DashboardCard(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
             modifier = Modifier
@@ -1762,7 +1774,7 @@ private fun LegacyCalibrationTabUnused(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -1838,7 +1850,7 @@ private fun LegacyCalibrationTabUnused(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -2044,7 +2056,7 @@ fun NotchPreviewMockup(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -2250,7 +2262,7 @@ fun AnalyticsTab(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -2274,7 +2286,7 @@ fun AnalyticsTab(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -2303,7 +2315,7 @@ fun AnalyticsTab(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -2363,7 +2375,7 @@ fun AnalyticsTab(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("tester_zone")

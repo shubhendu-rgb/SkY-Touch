@@ -9,7 +9,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <!-- Fully see-through, no dimming, no animation: only the card drawn by TodoInlineEditActivity is visible. -->
+    <!-- See-through window, no animation. The little screen dim while writing is drawn by TodoInlineEditActivity itself. -->
     <style name="Theme.TodoOverlay" parent="Theme.NoteEditor">
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowNoTitle">true</item>

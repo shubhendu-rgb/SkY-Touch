@@ -10,7 +10,8 @@ Notch gestures · Side Deck · OTP detector · Text Assistant & AI · Live wallp
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 ![Min SDK](https://img.shields.io/badge/minSdk-24-blue)
 ![Target SDK](https://img.shields.io/badge/targetSdk-36-blue)
-![Version](https://img.shields.io/badge/version-8.6-orange)
+![Version](https://img.shields.io/badge/version-8.8-orange)
+![License](https://img.shields.io/badge/License-MIT-green)
 
 </div>
 
@@ -209,6 +210,12 @@ app/src/main/java/com/example/
 ## 🤝 Contributing
 
 Issues and pull requests are welcome. Please open an issue first for large changes, and keep new features behind clear settings so existing users are not surprised.
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License** — see the [LICENSE](./LICENSE) file for details.
 
 ---
 

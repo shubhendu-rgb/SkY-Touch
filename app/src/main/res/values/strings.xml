@@ -8,6 +8,7 @@
     <string name="todo_widget_title">SkY To-Do</string>
     <string name="todo_widget_description">Transparent to-do list: see, add and tick off tasks right from the home screen.</string>
     <string name="todo_widget_add">Add task</string>
+    <string name="todo_widget_add_heading">+ Add heading</string>
     <string name="todo_widget_empty">All done 🎉</string>
     <string name="todo_widget_empty_short">All done</string>
     <string name="todo_widget_complete">Mark task as done</string>

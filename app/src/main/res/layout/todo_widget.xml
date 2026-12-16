@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- To-do widget (regular size). No heading, transparent background: just the task rows and an "Add task" row. -->
+<!-- To-do widget (regular size). Heading option on top, transparent background, then the task rows and an "Add task" row. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/todo_root"
     android:layout_width="match_parent"
@@ -7,6 +7,24 @@
     android:background="@android:color/transparent"
     android:orientation="vertical"
     android:padding="6dp">
+
+    <!-- Heading option: "+ Add heading" until a heading is written, then the heading itself. Tap to write / change it. -->
+    <TextView
+        android:id="@+id/todo_heading"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center_vertical|start"
+        android:maxLines="1"
+        android:minHeight="32dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:shadowColor="#66000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:textColor="#FFFFFFFF"
+        android:textSize="16sp" />
 
     <FrameLayout
         android:layout_width="match_parent"

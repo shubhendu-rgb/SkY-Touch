@@ -209,7 +209,9 @@ fun readAppPermissions(context: Context): List<AppPermission> {
 @Composable
 fun rememberAppPermissions(pollMs: Long = 2500L): List<AppPermission> {
     val context = LocalContext.current
-    var permissions by remember { mutableStateOf(readAppPermissions(context)) }
+    // Reading permissions is a pile of system (binder) calls. It used to run on the main thread when the screen opened
+    // and again every few seconds, which made scrolling stutter. It now runs on a background thread.
+    var permissions by remember { mutableStateOf<List<AppPermission>>(emptyList()) }
     var resumeTick by remember { mutableLongStateOf(0L) }
 
     DisposableEffect(context) {
@@ -224,7 +226,7 @@ fun rememberAppPermissions(pollMs: Long = 2500L): List<AppPermission> {
 
     LaunchedEffect(resumeTick) {
         while (true) {
-            val fresh = readAppPermissions(context)
+            val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readAppPermissions(context) }
             if (fresh != permissions) permissions = fresh
             delay(pollMs)
         }

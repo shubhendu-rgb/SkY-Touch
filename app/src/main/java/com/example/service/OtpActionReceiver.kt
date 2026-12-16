@@ -24,6 +24,9 @@ class OtpActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent == null) return
 
+        // Copied or dismissed: stop bringing the banner back
+        com.example.util.OtpNotificationHelper.cancelBannerRepeats()
+
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (notificationId != -1) {

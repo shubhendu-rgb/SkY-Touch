@@ -9,6 +9,9 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -105,14 +108,14 @@ fun SideDeckTab(
         // Section Title & Introduction
         item {
             Text(
-                text = "Side Deck Control",
+                text = "Side Deck",
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(vertical = 4.dp)
             )
             Text(
-                text = "Side Deck places a floating vertical handle on the edge of your screen. Swiping the handle slides out a sleek, compact capsule dock containing fast system shortcuts and quick-launch apps.",
+                text = "A slim bar sits on the edge of your screen. Swipe it toward the middle to open the deck: quick tools, your favourite apps and your recent photos, videos and files.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -127,7 +130,7 @@ fun SideDeckTab(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -159,13 +162,13 @@ fun SideDeckTab(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Enable Side Deck",
+                                    text = "Turn on Side Deck",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (localConfig.enabled) "Floating handle active" else "Feature disabled",
+                                    text = if (localConfig.enabled) "On · the edge bar is showing" else "Off",
                                     fontSize = 12.sp,
                                     color = if (localConfig.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -193,11 +196,11 @@ fun SideDeckTab(
                         onClick = {
                             if (NotchAccessibilityService.isRunning && NotchAccessibilityService.instance != null) {
                                 NotchAccessibilityService.instance?.openSideDeckPanel()
-                                Toast.makeText(context, "Opening Side Deck capsule dock...", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Opening the deck…", Toast.LENGTH_SHORT).show()
                             } else {
                                 Toast.makeText(
                                     context,
-                                    "SkY Touch accessibility service must be enabled in Settings first!",
+                                    "Please turn on the SkY Touch accessibility service first.",
                                     Toast.LENGTH_LONG
                                 ).show()
                                 onOpenSettings()
@@ -214,7 +217,7 @@ fun SideDeckTab(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Trigger Side Deck Overlay Now", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Open the deck now", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
             }
@@ -227,7 +230,7 @@ fun SideDeckTab(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -242,13 +245,13 @@ fun SideDeckTab(
                     ) {
                         Column {
                             Text(
-                                text = "Interactive Preview",
+                                text = "Live preview",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Tap handle or button to simulate swipe",
+                                text = "Tap the bar to see how the deck opens",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -467,29 +470,12 @@ fun SideDeckTab(
 
         // Screen Edge Placement (Left or Right)
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            DeckSectionCard(
+                icon = Icons.Default.OpenWith,
+                title = "Position",
+                subtitle = "Which side the bar is on and how high",
+                startExpanded = true
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Text(
-                        text = "Screen Edge Placement",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Choose which side of your screen docks the floating handle",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -524,7 +510,7 @@ fun SideDeckTab(
                                 Icon(Icons.Filled.ArrowLeft, contentDescription = null, modifier = Modifier.size(24.dp), tint = if (isLeft) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Left Edge",
+                                    text = "Left side",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isLeft) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -564,7 +550,7 @@ fun SideDeckTab(
                                 Icon(Icons.Filled.ArrowRight, contentDescription = null, modifier = Modifier.size(24.dp), tint = if (isRight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Right Edge",
+                                    text = "Right side",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isRight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -587,7 +573,7 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Vertical Screen Position",
+                            text = "Bar height on screen (phone upright)",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -629,13 +615,13 @@ fun SideDeckTab(
                     ) {
                         Column {
                             Text(
-                                text = "Haptic Touch Feedback",
+                                text = "Vibrate on touch",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Vibrate briefly when touching the handle or deck",
+                                text = "A tiny buzz when you touch the bar or the deck",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -653,35 +639,18 @@ fun SideDeckTab(
                             )
                         )
                     }
-                }
+                
             }
         }
 
         // Dock Trigger Customization (Height, Width, Roundness, Distance from Edge, Opacity, Color)
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            DeckSectionCard(
+                icon = Icons.Default.Tune,
+                title = "Edge bar look",
+                subtitle = "Size, shape and color of the bar you swipe",
+                startExpanded = false
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Text(
-                        text = "Dock Trigger Appearance",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Fine-tune the floating edge handle size, curvature roundness, and edge distance",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -690,7 +659,7 @@ fun SideDeckTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Trigger Height", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Bar length", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         Text("${sliderHandleHeight.roundToInt()} dp", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                     Slider(
@@ -718,7 +687,7 @@ fun SideDeckTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Trigger Width", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Bar thickness", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         Text("${sliderHandleWidth.roundToInt()} dp", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                     Slider(
@@ -748,8 +717,8 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Trigger Roundness", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Curvature radius for the trigger pill", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Bar corner roundness", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("How round the ends of the bar are", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("${sliderHandleRoundness.roundToInt()} dp", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
@@ -780,8 +749,8 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Trigger Distance from Edge", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Offset between trigger handle and screen edge", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Gap from screen edge", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Space between the bar and the edge", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("${sliderHandleEdgeDistance.roundToInt()} dp", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
@@ -810,7 +779,7 @@ fun SideDeckTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Trigger Transparency", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Bar visibility", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         Text("${(sliderHandleOpacity * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                     Slider(
@@ -834,7 +803,7 @@ fun SideDeckTab(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Accent Color Palette
-                    Text("Trigger Color", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Bar color", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     val palette = listOf(
@@ -882,35 +851,18 @@ fun SideDeckTab(
                             }
                         }
                     }
-                }
+                
             }
         }
 
         // Deck & Pill Customization (Roundness, Distance from Edge)
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            DeckSectionCard(
+                icon = Icons.Default.Palette,
+                title = "Deck look",
+                subtitle = "How round the deck is and its gap from the edge",
+                startExpanded = false
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Text(
-                        text = "Deck & Pill Appearance",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Customize the corner roundness curvature and distance from the screen edge for the capsule dock and pills",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -922,13 +874,13 @@ fun SideDeckTab(
                     ) {
                         Column {
                             Text(
-                                text = "Deck & Pills Roundness",
+                                text = "Corner roundness",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Curvature radius for the dock capsule and pills",
+                                text = "How round the deck and its buttons are",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -969,13 +921,13 @@ fun SideDeckTab(
                     ) {
                         Column {
                             Text(
-                                text = "Distance from Edge",
+                                text = "Gap from screen edge",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Spacing offset between dock capsule and screen edge",
+                                text = "Space between the deck and the edge",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1005,7 +957,7 @@ fun SideDeckTab(
                             inactiveTrackColor = MaterialTheme.colorScheme.primaryContainer
                         )
                     )
-                }
+                
             }
         }
 
@@ -1016,7 +968,7 @@ fun SideDeckTab(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -1049,7 +1001,7 @@ fun SideDeckTab(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Block System Back Gesture",
+                                    text = "Stop back-swipe near the bar",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -1079,7 +1031,7 @@ fun SideDeckTab(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Excludes Android's system gesture navigation back swipe around the Side Deck handle so your swipe gestures open the dock reliably without accidentally navigating back.",
+                        text = "Turns off Android's back swipe right around the bar, so swiping the bar opens the deck instead of going back.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 16.sp
@@ -1096,13 +1048,13 @@ fun SideDeckTab(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Exclusion Buffer Zone",
+                                        text = "Protected width",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Additional touch width excluded from back gesture",
+                                        text = "Extra space beside the bar where back-swipe is off",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1147,29 +1099,12 @@ fun SideDeckTab(
 
         // Panel Modules (System Controls & Pinned Apps)
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            DeckSectionCard(
+                icon = Icons.Default.Apps,
+                title = "What is inside the deck",
+                subtitle = "Choose the tools, files and apps it shows",
+                startExpanded = true
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Text(
-                        text = "Side Deck Contents",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Select what tools and apps are displayed in the slide-out dock",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -1180,8 +1115,8 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("System Controls", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Flashlight, Screenshot, Quick Settings & Navigation", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Quick tools", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Flashlight, screenshot, screen recording and more", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = localConfig.showSystemTools,
@@ -1205,9 +1140,9 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Easy Media Viewer", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Photos & files view", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                "Turns the whole deck into a photo & video viewer at double width. Tap to open, hold to select, keep holding and drag to drop into another app.",
+                                "Shows your recent photos, videos and files in the deck. Tap to open, hold to select, then drag them into another app.",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1232,7 +1167,7 @@ fun SideDeckTab(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Media viewer: 1 or 2 columns
-                    Text("Media viewer columns", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Columns in photos & files view", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         "One big column or two columns of tiles (you can also switch inside the viewer).",
                         fontSize = 11.sp,
@@ -1257,7 +1192,7 @@ fun SideDeckTab(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Folders for the Files tab of the media viewer
-                    Text("File folders", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Extra folders for files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         "Folders shown in the Files tab of the media viewer. You can also add them from the + button of the deck.",
                         fontSize = 11.sp,
@@ -1303,7 +1238,7 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Show App Names", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Show app names", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 "Shows the name under each app icon in the deck (the deck becomes a little wider).",
                                 fontSize = 11.sp,
@@ -1327,7 +1262,7 @@ fun SideDeckTab(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Apps layout: 1 or 2 columns
-                    Text("Apps layout", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Columns in apps view", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         "Show the apps and controls of the deck in one column or two columns.",
                         fontSize = 11.sp,
@@ -1359,7 +1294,7 @@ fun SideDeckTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Deck Width", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Makes the whole deck narrower or wider", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Make the whole deck narrower or wider", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("${deckWidthPercent.roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
@@ -1386,7 +1321,7 @@ fun SideDeckTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Deck Length", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("How tall the deck is, as a share of the screen height", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("How tall the deck is (percent of the screen)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("${deckHeightPercent.roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
@@ -1412,8 +1347,8 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Shortcut Apps", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Quickly launch your pinned applications from the dock", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Pinned apps", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Show your favourite apps in the deck", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = localConfig.showShortcutApps,
@@ -1437,7 +1372,7 @@ fun SideDeckTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Custom Pinned Apps",
+                            text = "Your pinned apps",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1471,7 +1406,7 @@ fun SideDeckTab(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Currently using automatic launcher apps. Tap '+ Add App' below to pin specific apps to the Side Deck.",
+                                text = "Showing automatic apps for now. Tap “+ Add App” to choose your own.",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -1559,7 +1494,7 @@ fun SideDeckTab(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "Add App to Side Deck")
                     }
-                }
+                
             }
         }
     }
@@ -1716,6 +1651,86 @@ fun AppSelectionDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+/**
+ * One tidy settings card of the Side Deck screen: an icon, a clear title, one short line of help,
+ * and a tap-to-open body. Long sections start closed so the screen stays calm.
+ */
+@Composable
+private fun DeckSectionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    startExpanded: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by rememberSaveable(title) { mutableStateOf(startExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(200),
+        label = "deck_section_chevron"
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(220))) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
+            if (expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
+                    content = content
+                )
             }
         }
     }

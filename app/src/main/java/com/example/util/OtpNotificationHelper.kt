@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
@@ -30,6 +33,39 @@ object OtpNotificationHelper {
     /** Bumped for every new code; a waiting notification only posts if it is still the latest. */
     private val latestRequest = java.util.concurrent.atomic.AtomicLong(0L)
 
+    /**
+     * Quiet channel used only to bring the banner back (see [BANNER_REPEATS]). Same importance as the main channel
+     * so the banner pops up again, but without sound or vibration, so it never rings twice.
+     */
+    private const val BANNER_CHANNEL_ID = "otp_codes_banner_channel"
+    private const val BANNER_CHANNEL_NAME = "Verification code banner (stays longer)"
+
+    /**
+     * Android decides how long a pop-up banner stays (about 5 seconds) and an app cannot change that. To keep the
+     * code on screen longer, the same notification is shown again quietly this many times, one after the other,
+     * as long as it is still there (not copied, dismissed or replaced by a newer code).
+     */
+    private const val BANNER_REPEATS = 2
+
+    /** Time between two banners: a little under the system's banner time, so the next one follows right away. */
+    private const val BANNER_REPEAT_DELAY_MS = 4_500L
+
+    /** How long the code notification stays in the notification shade. */
+    private const val NOTIFICATION_LIFETIME_MS = 3 * 60 * 1000L
+
+    /** Bumped for every new code and when the notification is dismissed; waiting banner repeats check it. */
+    private val bannerToken = java.util.concurrent.atomic.AtomicLong(0L)
+
+    @Volatile
+    private var postedAtElapsed = 0L
+
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    /** Stops the pending banner repeats (called when the notification is copied or dismissed). */
+    fun cancelBannerRepeats() {
+        bannerToken.incrementAndGet()
+    }
+
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val importance = NotificationManager.IMPORTANCE_HIGH
@@ -44,6 +80,16 @@ object OtpNotificationHelper {
             }
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             notificationManager?.createNotificationChannel(channel)
+
+            val bannerChannel = NotificationChannel(BANNER_CHANNEL_ID, BANNER_CHANNEL_NAME, importance).apply {
+                description = "Shows the verification code banner again for a few more seconds. Silent."
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                setShowBadge(false)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            notificationManager?.createNotificationChannel(bannerChannel)
         }
     }
 
@@ -66,6 +112,7 @@ object OtpNotificationHelper {
         val myRequest = latestRequest.incrementAndGet()
 
         // Remove the older notification immediately, so only the latest code is shown
+        cancelBannerRepeats()
         try {
             NotificationManagerCompat.from(appContext).cancel(OTP_NOTIFICATION_ID)
         } catch (_: Exception) {}
@@ -91,6 +138,72 @@ object OtpNotificationHelper {
             return -1
         }
 
+        val token = bannerToken.incrementAndGet() // a newer code cancels the repeats of the older one
+        postedAtElapsed = SystemClock.elapsedRealtime()
+
+        return try {
+            notificationManagerCompat.notify(
+                OTP_NOTIFICATION_ID,
+                buildNotification(context, code, CHANNEL_ID, quietRepeat = false)
+            )
+            scheduleBannerRepeat(context.applicationContext, code, token, round = 1)
+            OTP_NOTIFICATION_ID
+        } catch (_: SecurityException) {
+            -1
+        }
+    }
+
+    /**
+     * Brings the banner back after [BANNER_REPEAT_DELAY_MS], up to [BANNER_REPEATS] times. Each repeat is the same
+     * notification again on the quiet channel, so the code stays on screen for roughly (repeats + 1) x the system
+     * banner time. Nothing is repeated once the notification is gone or a newer code replaced it.
+     */
+    private fun scheduleBannerRepeat(context: Context, code: String, token: Long, round: Int) {
+        if (round > BANNER_REPEATS) return
+        mainHandler.postDelayed({
+            if (bannerToken.get() != token) return@postDelayed
+            if (!isOtpNotificationShowing(context)) return@postDelayed
+            if (!canRepeatBanner(context)) return@postDelayed
+            try {
+                NotificationManagerCompat.from(context).notify(
+                    OTP_NOTIFICATION_ID,
+                    buildNotification(context, code, BANNER_CHANNEL_ID, quietRepeat = true)
+                )
+            } catch (_: SecurityException) {
+                return@postDelayed
+            }
+            scheduleBannerRepeat(context, code, token, round + 1)
+        }, BANNER_REPEAT_DELAY_MS)
+    }
+
+    /** Is the code notification still in the shade (not copied, swiped away or timed out)? */
+    private fun isOtpNotificationShowing(context: Context): Boolean = try {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.activeNotifications.any { it.id == OTP_NOTIFICATION_ID && it.packageName == context.packageName }
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Only repeat when the person still allows banners: if they turned the main channel's pop-ups off (or blocked
+     * the quiet channel) in the system settings, that choice is respected.
+     */
+    private fun canRepeatBanner(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        val main = nm.getNotificationChannel(CHANNEL_ID)
+        val quiet = nm.getNotificationChannel(BANNER_CHANNEL_ID)
+        return main != null && quiet != null &&
+            main.importance >= NotificationManager.IMPORTANCE_HIGH &&
+            quiet.importance >= NotificationManager.IMPORTANCE_HIGH
+    }
+
+    private fun buildNotification(
+        context: Context,
+        code: String,
+        channelId: String,
+        quietRepeat: Boolean
+    ): android.app.Notification {
         val notificationId = OTP_NOTIFICATION_ID
 
         // Content Intent: Open MainActivity
@@ -118,17 +231,9 @@ object OtpNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Action Intent: Dismiss notification
-        val dismissIntent = Intent(context, OtpActionReceiver::class.java).apply {
-            action = OtpActionReceiver.ACTION_DISMISS
-            putExtra(OtpActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
-        }
-        val dismissPendingIntent = PendingIntent.getBroadcast(
-            context,
-            notificationId * 10 + 2,
-            dismissIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        // The countdown and the timeout keep running from the first banner, they do not restart on a repeat
+        val expiresAtElapsed = postedAtElapsed + NOTIFICATION_LIFETIME_MS
+        val remainingMs = (expiresAtElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(1_000L)
 
         val remoteViews = android.widget.RemoteViews(context.packageName, R.layout.notification_otp).apply {
             setTextViewText(R.id.notification_code_text, code)
@@ -137,10 +242,10 @@ object OtpNotificationHelper {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 setChronometerCountDown(R.id.notification_timer, true)
             }
-            setChronometer(R.id.notification_timer, android.os.SystemClock.elapsedRealtime() + (3 * 60 * 1000), "%s", true)
+            setChronometer(R.id.notification_timer, expiresAtElapsed, "%s", true)
         }
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_otp_notification)
             .setContentTitle("Verification Code")
             .setContentText(code)
@@ -148,19 +253,16 @@ object OtpNotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setTimeoutAfter(3 * 60 * 1000)
+            .setTimeoutAfter(remainingMs)
             .setContentIntent(contentPendingIntent)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            // The first banner rings and vibrates; the repeats are silent (also on Android 7 and older, which
+            // have no channels)
+            .setDefaults(if (quietRepeat) 0 else NotificationCompat.DEFAULT_ALL)
+            .setOnlyAlertOnce(false)
             .setCustomContentView(remoteViews)
             .setCustomHeadsUpContentView(remoteViews)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-
-        try {
-            notificationManagerCompat.notify(notificationId, builder.build())
-            return notificationId
-        } catch (_: SecurityException) {
-            return -1
-        }
+            .build()
     }
 
     private fun getAppLabel(context: Context, packageName: String): String {

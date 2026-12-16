@@ -125,6 +125,8 @@ import android.content.ComponentName
 class NotchAccessibilityService : AccessibilityService() {
 
     companion object {
+        /** In landscape the Side Deck handle is centred this far down the screen (0.33 = the upper third). */
+        private const val LANDSCAPE_HANDLE_CENTER = 0.33f
         private const val TAG = "NotchService"
         var isRunning = false
             private set
@@ -314,6 +316,7 @@ class NotchAccessibilityService : AccessibilityService() {
         var startY = 0f
         var isLongPressed = false
         var isSwipeHoldTriggered = false
+        var isSwipeDownTriggered = false
         var currentSwipeHoldDirection: String? = null
         var longPressRunnable: Runnable? = null
         var swipeHoldRunnable: Runnable? = null
@@ -399,6 +402,33 @@ class NotchAccessibilityService : AccessibilityService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshNightSaverState()
         }
+    }
+
+    // ---- Side Deck: hidden on the lock screen (no setting, the handle is simply removed while locked) ----
+    private val keyguardManager by lazy { getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager }
+
+    private fun isDeviceLocked(): Boolean = try {
+        keyguardManager.isKeyguardLocked
+    } catch (_: Exception) {
+        false
+    }
+
+    private val lockStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            // Keyguard state settles a moment after the broadcast, so check now and again shortly after
+            handler.post { onDeckLockStateMaybeChanged() }
+            handler.postDelayed({ onDeckLockStateMaybeChanged() }, 350L)
+        }
+    }
+
+    private fun onDeckLockStateMaybeChanged() {
+        if (isDeviceLocked()) {
+            closeSideDeckPanelNow()
+            removeSideDeckHandle()
+        } else if (sideDeckHandleContainer == null) {
+            updateSideDeckHandle()
+        }
+        updateOverlayVisibility()
     }
 
     private val nightSaverPrefsListener =
@@ -570,6 +600,21 @@ class NotchAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to register Night Saver receiver", e)
         }
+
+        try {
+            val lockFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(lockStateReceiver, lockFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(lockStateReceiver, lockFilter)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to register lock state receiver", e)
+        }
     }
 
     override fun onServiceConnected() {
@@ -655,6 +700,12 @@ class NotchAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Side Deck: an open deck was laid out for the old orientation, so close it, then put the handle
+        // back where it belongs for the new orientation (height of the screen changed).
+        closeSideDeckPanelNow()
+        updateSideDeckHandle()
+        // The system finishes updating the screen size slightly after the callback, so place it once more.
+        handler.postDelayed({ updateSideDeckHandle(); updateOverlayVisibility() }, 250L)
         if (notchSuspended()) return
         updateOverlayVisibility()
     }
@@ -1253,6 +1304,7 @@ class NotchAccessibilityService : AccessibilityService() {
             unregisterReceiver(nightSaverReceiver)
             QuietHours.prefs(this).unregisterOnSharedPreferenceChangeListener(nightSaverPrefsListener)
         } catch (_: Exception) {}
+        try { unregisterReceiver(lockStateReceiver) } catch (_: Exception) {}
 
         // Release recorders & cameras
         try { stopBackCameraRecord() } catch (_: Exception) {}
@@ -1390,6 +1442,7 @@ class NotchAccessibilityService : AccessibilityService() {
                 area.startY = event.rawY
                 area.isLongPressed = false
                 area.isSwipeHoldTriggered = false
+                area.isSwipeDownTriggered = false
                 area.currentSwipeHoldDirection = null
                 stopContinuousHoldAction()
 
@@ -1422,12 +1475,26 @@ class NotchAccessibilityService : AccessibilityService() {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (area.isSwipeHoldTriggered) return true
+                if (area.isSwipeHoldTriggered || area.isSwipeDownTriggered) return true
 
                 val deltaX = event.rawX - area.startX
                 val deltaY = event.rawY - area.startY
 
                 view.translationX = (deltaX * 0.35f).coerceIn(-45f, 45f)
+
+                // Pull down from the notch: open the notification shade right away, while the finger is still
+                // moving. This overlay sits on top of the status bar and swallows the touch, so the system's own
+                // pull-down never saw it, which is why the shade only opened "sometimes". Waiting for the finger to
+                // lift was also fragile: a slow start fired the long-press first and the swipe was dropped.
+                if (!area.isLongPressed && deltaY > swipeThreshold && deltaY > abs(deltaX) * 1.2f) {
+                    area.isSwipeDownTriggered = true
+                    area.longPressRunnable?.let { handler.removeCallbacks(it) }
+                    area.swipeHoldRunnable?.let { handler.removeCallbacks(it) }
+                    area.swipeHoldRunnable = null
+                    area.currentSwipeHoldDirection = null
+                    onNotchSwipeDown(areaId)
+                    return true
+                }
 
                 if (abs(deltaX) > swipeThreshold || abs(deltaY) > swipeThreshold) {
                     area.longPressRunnable?.let { handler.removeCallbacks(it) }
@@ -1467,7 +1534,10 @@ class NotchAccessibilityService : AccessibilityService() {
                 area.longPressRunnable?.let { handler.removeCallbacks(it) }
                 area.swipeHoldRunnable?.let { handler.removeCallbacks(it) }
 
-                if (area.isSwipeHoldTriggered) {
+                if (area.isSwipeDownTriggered) {
+                    // already handled while moving
+                    area.isSwipeDownTriggered = false
+                } else if (area.isSwipeHoldTriggered) {
                     area.isSwipeHoldTriggered = false
                     area.currentSwipeHoldDirection = null
                 } else if (!area.isLongPressed) {
@@ -1548,12 +1618,27 @@ class NotchAccessibilityService : AccessibilityService() {
                 stopContinuousHoldAction()
                 cancelAreaCallbacks(area)
                 area.isSwipeHoldTriggered = false
+                area.isSwipeDownTriggered = false
                 area.currentSwipeHoldDirection = null
                 area.tapCount = 0
                 return true
             }
         }
         return false
+    }
+
+    /**
+     * A pull-down on a notch area. If the user mapped an action to "swipe down" it runs; otherwise the notification
+     * shade opens, which is what a pull-down from the top is expected to do.
+     */
+    private fun onNotchSwipeDown(areaId: Int) {
+        val custom = gestureActions[NotchAreas.actionKey(areaId, "SWIPE_DOWN")]
+        if (custom != null && custom.actionType != "NONE") {
+            triggerGestureAction(areaId, "SWIPE_DOWN")
+            return
+        }
+        vibrateFeedback()
+        performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
     }
 
     private fun isContinuousAction(actionType: String): Boolean {
@@ -2195,15 +2280,43 @@ class NotchAccessibilityService : AccessibilityService() {
     // SIDE DECK FLOATING HANDLE & PANEL METHODS
     // ==========================================
 
+    /** Real size of the screen right now (changes when the phone is rotated). */
+    private fun deckScreenSize(): Pair<Int, Int> {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val b = windowManager.currentWindowMetrics.bounds
+                if (b.width() > 0 && b.height() > 0) return b.width() to b.height()
+            }
+        } catch (_: Exception) {}
+        val m = resources.displayMetrics
+        return m.widthPixels to m.heightPixels
+    }
+
+    private fun isLandscapeNow(): Boolean {
+        val (w, h) = deckScreenSize()
+        return w > h
+    }
+
+    /**
+     * Top edge (y) of the trigger handle. In portrait it follows the position slider. In landscape the screen is
+     * short, so the handle always sits about one third down from the top (the slider is for portrait).
+     */
+    private fun deckHandleY(handleHeightPx: Int): Int {
+        val screenHeight = deckScreenSize().second
+        val fraction = if (isLandscapeNow()) LANDSCAPE_HANDLE_CENTER else sideDeckConfig.yOffsetPercent
+        return ((screenHeight * fraction) - handleHeightPx / 2f).toInt()
+            .coerceIn(0, (screenHeight - handleHeightPx).coerceAtLeast(0))
+    }
+
     private fun updateSideDeckHandle() {
-        if (!sideDeckConfig.enabled || sideDeckSuspended()) {
+        // On the lock screen the handle is simply not there (no setting for it)
+        if (!sideDeckConfig.enabled || sideDeckSuspended() || isDeviceLocked()) {
             removeSideDeckHandle()
             closeSideDeckPanel()
             return
         }
 
         val displayMetrics = resources.displayMetrics
-        val screenHeight = displayMetrics.heightPixels
         val density = displayMetrics.density
         val widthPx = (sideDeckConfig.handleWidthDp * density).toInt().coerceIn(5, 80)
         val heightPx = (sideDeckConfig.handleHeightDp * density).toInt().coerceIn(40, 400)
@@ -2214,7 +2327,7 @@ class NotchAccessibilityService : AccessibilityService() {
         }
         val totalTouchWidthPx = widthPx + blockBufferPx
         val isRight = sideDeckConfig.edge.uppercase() != "LEFT"
-        val yPos = ((screenHeight * sideDeckConfig.yOffsetPercent) - heightPx / 2).toInt().coerceIn(0, (screenHeight - heightPx).coerceAtLeast(0))
+        val yPos = deckHandleY(heightPx)
 
         val currentParams = sideDeckHandleContainer?.layoutParams as? WindowManager.LayoutParams
         val handleEdgeMargin = (sideDeckConfig.handleEdgeDistanceDp * density).toInt()
@@ -2372,6 +2485,7 @@ class NotchAccessibilityService : AccessibilityService() {
 
     fun openSideDeckPanel(forceViewer: Boolean = false, startTab: Int = SideDeckViewer.TAB_IMAGES) {
         if (sideDeckPanelContainer != null) return
+        if (isDeviceLocked()) return
 
         val density = resources.displayMetrics.density
         val isRight = sideDeckConfig.edge.uppercase() != "LEFT"
@@ -2381,8 +2495,7 @@ class NotchAccessibilityService : AccessibilityService() {
         val columns = SideDeckPrefs.columns(this)
         val appCols = SideDeckPrefs.appColumns(this)
         val widthScale = SideDeckPrefs.deckWidthPercent(this) / 100f
-        val screenW = resources.displayMetrics.widthPixels
-        val screenH = resources.displayMetrics.heightPixels
+        val (screenW, screenH) = deckScreenSize()
         val deckEdgePx = (sideDeckConfig.deckEdgeDistanceDp * density).toInt()
         val maxDeckW = screenW - deckEdgePx - (16 * density).toInt()
         fun viewerWidth(cols: Int): Int =
@@ -2437,7 +2550,10 @@ class NotchAccessibilityService : AccessibilityService() {
                     outline.setRoundRect(0, 0, view.width, view.height, r)
                 }
             }
-            clipToOutline = true
+            // Rounded clipping of the whole deck is only needed for the apps deck (icons scroll under the corners).
+            // The media viewer already has padding and rounded tiles, and clipping a big scrolling grid on every
+            // frame made it feel heavy.
+            clipToOutline = !mediaMode
         }
 
         val dockParams = FrameLayout.LayoutParams(dockWidth, deckHeight).apply {
@@ -2546,7 +2662,7 @@ class NotchAccessibilityService : AccessibilityService() {
                     }
                 },
                 onAddFolder = { launchFolderPicker() },
-                onDragBegan = { onSideDeckMediaDragBegan(root) },
+                onDragBegan = { items -> onSideDeckMediaDragBegan(root, items) },
                 onColumnsToggle = { cols ->
                     SideDeckPrefs.setColumns(this, cols)
                     val w = viewerWidth(cols)
@@ -2930,7 +3046,8 @@ class NotchAccessibilityService : AccessibilityService() {
                     .alpha(0f)
                     .setDuration(220)
                     .withEndAction {
-                        sideDeckHandleContainer?.visibility = View.INVISIBLE
+                        // only if the deck is still open (it may have been closed or rotated away meanwhile)
+                        if (sideDeckPanelContainer != null) sideDeckHandleContainer?.visibility = View.INVISIBLE
                     }
                     .start()
             }
@@ -3024,6 +3141,27 @@ class NotchAccessibilityService : AccessibilityService() {
         sideDeckPanelContainer = null
         sideDeckEditMenuView = null
         sideDeckViewer = null
+        // The open animation hides the handle. If the deck is removed without the normal close animation
+        // (rotation, full screen app, lock screen) the handle used to stay hidden for good, so bring it back.
+        resetDeckHandleLook()
+    }
+
+    /** Closes the deck right away, with no animation (rotation, lock screen). */
+    private fun closeSideDeckPanelNow() {
+        if (sideDeckPanelContainer != null) removeSideDeckPanel() else resetDeckHandleLook()
+    }
+
+    /** Puts the trigger handle back to its normal look after the open animation made it invisible. */
+    private fun resetDeckHandleLook() {
+        sideDeckHandleContainer?.let { container ->
+            container.getChildAt(0)?.let { inner ->
+                inner.animate().cancel()
+                inner.scaleX = 1f
+                inner.scaleY = 1f
+                inner.alpha = 1f
+            }
+            if (!isDeviceLocked()) container.visibility = View.VISIBLE
+        }
     }
 
     // ---- Side Deck: system controls, edit menu and media viewer helpers ----
@@ -3268,11 +3406,23 @@ class NotchAccessibilityService : AccessibilityService() {
         }
     }
 
+    // Files being dragged out of the media viewer, and the app the deck was floating over when the drag began
+    private var sideDeckDragItems: List<FileItem> = emptyList()
+    private var sideDeckDragTargetPackage: String? = null
+
     /**
      * A drag out of the media viewer started. The panel window is shrunk to 1 pixel so the apps underneath can
      * receive the drop; when the drag ends the panel is removed.
+     *
+     * When the drag ends and no app accepted the drop (the app has no drag-and-drop support), the files are shared
+     * with the app they were dropped on instead, see [onSideDeckDragFinished].
      */
-    private fun onSideDeckMediaDragBegan(root: FrameLayout) {
+    private fun onSideDeckMediaDragBegan(root: FrameLayout, items: List<FileItem>) {
+        sideDeckDragItems = items
+        val foreground: String? = currentForegroundPackage
+        sideDeckDragTargetPackage = foreground?.takeIf { isShareTarget(it) }
+            ?: try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+
         val lp = root.layoutParams as? WindowManager.LayoutParams ?: return
         lp.width = 1
         lp.height = 1
@@ -3281,7 +3431,13 @@ class NotchAccessibilityService : AccessibilityService() {
         lp.y = 0
         try { windowManager.updateViewLayout(root, lp) } catch (_: Exception) {}
         root.setOnDragListener { _, event ->
-            if (event.action == DragEvent.ACTION_DRAG_ENDED) handler.post { endSideDeckMediaDrag() }
+            if (event.action == DragEvent.ACTION_DRAG_ENDED) {
+                // Read everything now: the event object is reused by the system after this callback
+                val accepted = event.result
+                val x = event.x
+                val y = event.y
+                handler.post { onSideDeckDragFinished(accepted, x, y) }
+            }
             true
         }
         handler.removeCallbacks(sideDeckDragSafetyClose)
@@ -3293,6 +3449,103 @@ class NotchAccessibilityService : AccessibilityService() {
         if (sideDeckPanelContainer == null) return
         removeSideDeckPanel()
         restoreSideDeckHandle()
+    }
+
+    /** The drag is over. If no app took the drop, share the files with the app they were dropped on. */
+    private fun onSideDeckDragFinished(accepted: Boolean, x: Float, y: Float) {
+        val items = sideDeckDragItems
+        val deckOverPackage = sideDeckDragTargetPackage
+        sideDeckDragItems = emptyList()
+        sideDeckDragTargetPackage = null
+
+        if (!accepted && items.isNotEmpty()) {
+            // The app under your finger has no drag-and-drop support for this screen (for example the WhatsApp
+            // chat list): hand the files to it as a share, which opens its own "Send to" screen.
+            // Tried in this order: the app window at the drop point, the top app window on screen, the app the
+            // deck was opened over. Shared BEFORE the panel is removed so our window is still alive.
+            val target = listOfNotNull(findDropTargetPackage(x, y), topAppWindowPackage(), deckOverPackage)
+                .firstOrNull { isShareTarget(it) }
+            if (target != null) {
+                shareFilesWithApp(target, items)
+            } else {
+                Toast.makeText(this, "Can't drop here", Toast.LENGTH_SHORT).show()
+            }
+        }
+        endSideDeckMediaDrag()
+    }
+
+    /** The app window at this screen position, or null when it cannot be told. */
+    private fun findDropTargetPackage(x: Float, y: Float): String? {
+        if (x <= 0f && y <= 0f) return null // the system gave no position
+        return try {
+            val bounds = Rect()
+            // Windows are listed from top to bottom
+            (windows ?: emptyList<AccessibilityWindowInfo>()).firstNotNullOfOrNull { w ->
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@firstNotNullOfOrNull null
+                w.getBoundsInScreen(bounds)
+                if (!bounds.contains(x.toInt(), y.toInt())) return@firstNotNullOfOrNull null
+                w.root?.packageName?.toString()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** The package of the top-most normal app window on screen, or null when it cannot be told. */
+    private fun topAppWindowPackage(): String? = try {
+        // Windows are listed from top to bottom; our own overlays are not application windows
+        (windows ?: emptyList<AccessibilityWindowInfo>()).firstNotNullOfOrNull { w ->
+            if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@firstNotNullOfOrNull null
+            w.root?.packageName?.toString()?.takeIf { isShareTarget(it) }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** True for a normal app that can be a share target (not us, the launcher, the status bar or the keyboard). */
+    private fun isShareTarget(pkg: String): Boolean {
+        if (pkg.isEmpty() || pkg == packageName || isIgnorableOverlayPackage(pkg)) return false
+        val home = try {
+            packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY
+            )?.activityInfo?.packageName
+        } catch (_: Exception) {
+            null
+        }
+        return pkg != home
+    }
+
+    /** Sends the dragged files to [pkg] the same way the system share sheet would. */
+    private fun shareFilesWithApp(pkg: String, items: List<FileItem>) {
+        val label = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) {
+            pkg
+        }
+        val uris = ArrayList(items.map { it.uri })
+        val mimes = items.map { it.mime.ifBlank { "*/*" } }.distinct()
+        val type = when {
+            mimes.size == 1 -> mimes[0]
+            mimes.map { it.substringBefore('/') }.distinct().size == 1 -> mimes[0].substringBefore('/') + "/*"
+            else -> "*/*"
+        }
+        val clip = ClipData.newUri(contentResolver, "SkY Touch files", uris[0]).also { c ->
+            uris.drop(1).forEach { c.addItem(ClipData.Item(it)) }
+        }
+        val single = uris.size == 1
+        val intent = Intent(if (single) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            if (single) putExtra(Intent.EXTRA_STREAM, uris[0])
+            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            setType(type)
+            setPackage(pkg)
+            clipData = clip
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "$label can't receive this file", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun removeSideDeckHandle() {
@@ -3780,7 +4033,14 @@ class NotchAccessibilityService : AccessibilityService() {
                     }
                 }
 
+                if (sideDeckHandleContainer == null && sideDeckConfig.enabled && !sideDeckSuspended() && !isDeviceLocked()) {
+                    updateSideDeckHandle()
+                }
                 // Update Side Deck Handle Container Layout Params
+                // The Side Deck has its own rules (it must not depend on the notch switches): hidden in excluded
+                // apps, on the lock screen and while the deck itself is paused. "Disable in full screen" is a notch
+                // setting only, so the deck stays visible in full screen / landscape.
+                val deckExcluded = isForegroundAppExcluded() || sideDeckSuspended() || isDeviceLocked()
                 val sideDeckHandle = sideDeckHandleContainer
                 if (sideDeckHandle != null) {
                     val sParams = sideDeckHandle.layoutParams as? WindowManager.LayoutParams
@@ -3795,21 +4055,26 @@ class NotchAccessibilityService : AccessibilityService() {
                         }
                         val totalTouchWidthPx = widthPx + blockBufferPx
 
-                        if (isExcluded) {
+                        if (deckExcluded) {
                             if (sParams.width != 0 || sParams.height != 0) {
                                 sParams.width = 0
                                 sParams.height = 0
                                 sParams.flags = sParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                                 sideDeckHandle.visibility = View.GONE
                                 windowManager.updateViewLayout(sideDeckHandle, sParams)
-                                Log.d(TAG, "Side Deck handle hidden (excluded/fullscreen)")
+                                Log.d(TAG, "Side Deck handle hidden (excluded/fullscreen/locked)")
                             }
                         } else {
-                            if (sParams.width != totalTouchWidthPx || sParams.height != heightPx || (sParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+                            val targetY = deckHandleY(heightPx)
+                            val hiddenByUs = sideDeckHandle.visibility != View.VISIBLE && sideDeckPanelContainer == null
+                            if (hiddenByUs || sParams.width != totalTouchWidthPx || sParams.height != heightPx ||
+                                sParams.y != targetY || (sParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
+                            ) {
                                 sParams.width = totalTouchWidthPx
                                 sParams.height = heightPx
+                                sParams.y = targetY
                                 sParams.flags = sParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-                                sideDeckHandle.visibility = View.VISIBLE
+                                if (sideDeckPanelContainer == null) resetDeckHandleLook()
                                 windowManager.updateViewLayout(sideDeckHandle, sParams)
                                 Log.d(TAG, "Side Deck handle restored")
                             }
@@ -3817,7 +4082,7 @@ class NotchAccessibilityService : AccessibilityService() {
                     }
                 }
 
-                if (isExcluded) {
+                if (deckExcluded) {
                     removeSideDeckPanel()
                 }
             } catch (e: Exception) {

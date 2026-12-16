@@ -26,6 +26,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1825,6 +1827,8 @@ fun UnifiedWallpapersCard(
     onEditItem: ((LiveWallpaperConfig) -> Unit)? = null
 ) {
     var expandedEditId by rememberSaveable { mutableStateOf<String?>(null) }
+    // The "System & Default Live Wallpapers" list is long, so it starts collapsed. Tap the title to open it.
+    var presetsExpanded by rememberSaveable { mutableStateOf(false) }
 
     // Selecting another wallpaper closes the edit panel of the previous one
     LaunchedEffect(config.id) {
@@ -1843,29 +1847,42 @@ fun UnifiedWallpapersCard(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header
+                // Header (tap to open / close the list)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { presetsExpanded = !presetsExpanded },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF64B5F6), modifier = Modifier.size(20.dp))
                         Text("System & Default Live Wallpapers", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
                     }
+                    Icon(
+                        imageVector = if (presetsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (presetsExpanded) "Collapse" else "Expand",
+                        tint = Color.White
+                    )
+                }
 
-                    FilledTonalButton(
-                        onClick = onOpenSystemChooser,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color.White.copy(alpha = 0.15f),
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(Icons.Default.Launch, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("System Chooser", fontSize = 11.sp)
-                    }
+                AnimatedVisibility(visible = presetsExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                FilledTonalButton(
+                    onClick = onOpenSystemChooser,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.15f),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(Icons.Default.Launch, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Open system chooser", fontSize = 11.sp)
                 }
 
                 Text(
@@ -2032,6 +2049,8 @@ fun UnifiedWallpapersCard(
                         }
                     }
                 }
+                } // end collapsible body
+                } // end AnimatedVisibility
             }
         }
 

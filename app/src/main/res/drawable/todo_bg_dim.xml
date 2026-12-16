@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget background once it has at least one task: just a little dark, so the white cards and text stay readable
+     on bright wallpapers. Make it darker or lighter by changing the first two digits of the colour (00 = clear, FF = solid). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#4D000000" />
+    <corners android:radius="22dp" />
+</shape>

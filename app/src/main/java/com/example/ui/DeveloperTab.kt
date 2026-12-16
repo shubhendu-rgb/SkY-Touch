@@ -104,7 +104,7 @@ fun DeveloperTab(
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                 ),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -162,7 +162,7 @@ fun DeveloperTab(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "v8.7",
+                                text = "v8.8",
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -192,7 +192,7 @@ fun DeveloperTab(
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                 ),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
@@ -299,7 +299,7 @@ fun DeveloperTab(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "SkY Touch v8.7 • Built with Jetpack Compose",
+                    text = "SkY Touch v8.8 • Built with Jetpack Compose",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.outline
                 )

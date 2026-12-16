@@ -29,7 +29,8 @@ import kotlin.math.abs
  * added, and a Recent view that mixes both.
  *  - tap opens an item,
  *  - hold selects it (tap more to add / remove),
- *  - keep holding and drag to drop the selection into another app.
+ *  - keep holding and drag to drop the selection into another app. If that app does not accept drops, the
+ *    selection is shared with it instead (see NotchAccessibilityService.onSideDeckDragFinished).
  */
 class SideDeckViewer(
     private val context: Context,
@@ -40,7 +41,8 @@ class SideDeckViewer(
     private val onOpen: (FileItem) -> Unit,
     private val onNeedPermission: () -> Unit,
     private val onAddFolder: () -> Unit,
-    private val onDragBegan: () -> Unit,
+    /** A drag started; gets the files that are being dragged. */
+    private val onDragBegan: (List<FileItem>) -> Unit,
     private val onColumnsToggle: (Int) -> Unit
 ) {
     companion object {
@@ -60,6 +62,72 @@ class SideDeckViewer(
     private val docCache = HashMap<String, List<FileItem>>()
     private val selected = LinkedHashMap<String, FileItem>()
     private val itemViews = HashMap<String, View>()
+
+    // Lazy previews: a tile only decodes its picture when it is (almost) on screen. This keeps scrolling smooth
+    // because the phone is not busy decoding 50 pictures nobody is looking at.
+    private var activeScroll: ScrollView? = null
+    private var activeGrid: GridLayout? = null
+    private val visibleLoadRunnable = Runnable { loadVisibleThumbs() }
+
+    private class Tile(context: Context) : FrameLayout(context) {
+        var loader: (() -> Unit)? = null
+        var loading = false
+        var done = false
+    }
+
+    private fun scheduleVisibleLoad(delayMs: Long = 30L) {
+        handler.removeCallbacks(visibleLoadRunnable)
+        handler.postDelayed(visibleLoadRunnable, delayMs)
+    }
+
+    private fun tileNearViewport(tile: View, scroll: ScrollView): Boolean {
+        val margin = scroll.height
+        val top = tile.top
+        val bottom = tile.bottom
+        return bottom >= scroll.scrollY - margin && top <= scroll.scrollY + scroll.height + margin
+    }
+
+    private fun loadVisibleThumbs() {
+        val scroll = activeScroll ?: return
+        val grid = activeGrid ?: return
+        if (scroll.height == 0) { scheduleVisibleLoad(60L); return }
+        var notLaidOutYet = false
+        for (i in 0 until grid.childCount) {
+            val t = grid.getChildAt(i) as? Tile ?: continue
+            if (t.done || t.loading) continue
+            // tiles that were just added have no position yet: wait for the layout instead of loading all of them
+            if (t.height == 0) { notLaidOutYet = true; continue }
+            if (tileNearViewport(t, scroll)) {
+                t.loading = true
+                t.loader?.invoke()
+            }
+        }
+        if (notLaidOutYet) scheduleVisibleLoad(40L)
+    }
+
+    private fun watchScroll(scroll: ScrollView, grid: GridLayout) {
+        activeScroll = scroll
+        activeGrid = grid
+        scroll.viewTreeObserver.addOnScrollChangedListener { scheduleVisibleLoad() }
+    }
+
+    /** Starts a preview load for this tile. If the tile is scrolled far away before it starts, it is skipped and retried later. */
+    private fun startThumb(tile: Tile, item: FileItem, token: Int, w: Int, h: Int, onBitmap: (android.graphics.Bitmap) -> Unit) {
+        var skipped = false
+        SideDeckMedia.loadThumb(
+            context, handler, item, w, h,
+            stillWanted = {
+                val s = activeScroll
+                val ok = token == renderToken && tile.isAttachedToWindow && (s == null || tileNearViewport(tile, s))
+                if (!ok) skipped = true
+                ok
+            }
+        ) { bmp ->
+            tile.loading = false
+            if (bmp != null) { onBitmap(bmp); tile.done = true }
+            else if (!skipped) tile.done = true // really has no preview, do not retry
+        }
+    }
 
     private val titleView = TextView(context).apply {
         setTextColor(Color.WHITE)
@@ -203,6 +271,9 @@ class SideDeckViewer(
         renderToken++
         val token = renderToken
         itemViews.clear()
+        handler.removeCallbacks(visibleLoadRunnable)
+        activeScroll = null
+        activeGrid = null
         contentHolder.removeAllViews()
         when (tab) {
             TAB_IMAGES -> renderImages(token)
@@ -219,6 +290,7 @@ class SideDeckViewer(
             addView(grid, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         contentHolder.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        watchScroll(scroll, grid)
         return scroll to grid
     }
 
@@ -259,6 +331,7 @@ class SideDeckViewer(
                     loaded += items.size
                     items.forEach { addTile(grid, it) }
                     if (loaded == 0) addGridMessage(grid, "No images found")
+                    scheduleVisibleLoad(0L)
                 }
             }.start()
         }
@@ -273,28 +346,82 @@ class SideDeckViewer(
     }
 
     private fun renderRecent(token: Int) {
-        val (_, grid) = newGridScroll()
+        val (scroll, grid) = newGridScroll()
         val hasMedia = SideDeckMedia.hasPermission(context)
         val folders = SideDeckPrefs.folders(context)
         if (!hasMedia && folders.isEmpty()) {
             addGridMessage(grid, "Allow photo & video access.\nTap to open SkY Touch.") { onNeedPermission() }
             return
         }
-        Thread {
-            val media = if (hasMedia) SideDeckMedia.query(context, 0, 40) else emptyList()
-            val docs = ArrayList<FileItem>()
-            folders.forEach { f ->
-                val cached = synchronized(docCache) { docCache[f.uri] }
-                val list = cached ?: SideDeckDocs.list(context, f).also { synchronized(docCache) { docCache[f.uri] = it } }
-                docs.addAll(list)
+
+        // Photos and videos come page by page (scroll down for more). Files from the added folders are mixed in by date.
+        // A loaded item is only shown once every newer photo / video is loaded too, so the order is always right.
+        val pool = ArrayList<FileItem>()
+        var mediaLoaded = 0
+        var mediaEnd = !hasMedia
+        var cutoff = Long.MAX_VALUE
+        var loading = true
+        var shownAny = false
+
+        fun flush() {
+            val ready = pool.filter { mediaEnd || it.dateMs >= cutoff }.sortedByDescending { it.dateMs }
+            if (ready.isNotEmpty()) {
+                pool.removeAll(ready.toSet())
+                ready.forEach { addTile(grid, it) }
+                shownAny = true
             }
-            val merged = (media + docs).sortedByDescending { it.dateMs }.take(50)
-            handler.post {
-                if (token != renderToken) return@post
-                if (merged.isEmpty()) addGridMessage(grid, "No recent files yet")
-                else merged.forEach { addTile(grid, it) }
-            }
-        }.start()
+            if (!shownAny && mediaEnd && !loading) addGridMessage(grid, "No recent files yet")
+        }
+
+        fun loadMore(first: Boolean) {
+            if (!first && (loading || mediaEnd)) return
+            loading = true
+            val offset = mediaLoaded
+            Thread {
+                val items = if (hasMedia) SideDeckMedia.query(context, offset, pageSize) else emptyList()
+                var docs: List<FileItem> = emptyList()
+                if (first && folders.isNotEmpty()) {
+                    val all = ArrayList<FileItem>()
+                    folders.forEach { f ->
+                        val cached = synchronized(docCache) { docCache[f.uri] }
+                        val list = cached ?: SideDeckDocs.list(context, f).also { synchronized(docCache) { docCache[f.uri] = it } }
+                        all.addAll(list)
+                    }
+                    // A photo / video that is also inside an added folder used to show up twice (once as a photo
+                    // tile, once as a file tile). Only keep the files that MediaStore does not already list.
+                    val known: Set<String> = if (hasMedia) SideDeckMedia.allSignatures(context) else emptySet()
+                    val seen = HashSet<String>()
+                    docs = all.filter { d ->
+                        val sg = SideDeckMedia.signature(d.name, d.size)
+                        val isVisual = d.mime.startsWith("image/") || d.mime.startsWith("video/")
+                        if (d.size > 0 && isVisual && sg in known) false else seen.add(d.key)
+                    }
+                }
+                handler.post {
+                    if (token != renderToken) return@post
+                    loading = false
+                    mediaLoaded += items.size
+                    if (items.size < pageSize) mediaEnd = true else cutoff = items.last().dateMs
+                    pool.addAll(items)
+                    pool.addAll(docs)
+                    flush()
+                    // not enough tiles to fill the deck yet: keep loading
+                    scroll.post {
+                        val child = scroll.getChildAt(0)
+                        if (token == renderToken && !mediaEnd && child != null && child.height < scroll.height * 2) loadMore(false)
+                    }
+                    scheduleVisibleLoad(0L)
+                }
+            }.start()
+        }
+
+        scroll.viewTreeObserver.addOnScrollChangedListener {
+            val child = scroll.getChildAt(0) ?: return@addOnScrollChangedListener
+            if (token == renderToken && !loading && !mediaEnd &&
+                child.height - (scroll.scrollY + scroll.height) < tileH() * 3
+            ) loadMore(false)
+        }
+        loadMore(true)
     }
 
     private fun renderDocs(token: Int) {
@@ -340,6 +467,7 @@ class SideDeckViewer(
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(grid, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            watchScroll(this, grid)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         fun chip(label: String, on: Boolean, onClick: () -> Unit): TextView = TextView(context).apply {
@@ -362,6 +490,7 @@ class SideDeckViewer(
                 .take(250)
             if (items.isEmpty()) addGridMessage(grid, "No files in this folder")
             else items.forEach { addTile(grid, it) }
+            scheduleVisibleLoad(0L)
         }
 
         fun buildChips() {
@@ -419,7 +548,7 @@ class SideDeckViewer(
     private fun mediaTile(item: FileItem): FrameLayout {
         val w = tileW()
         val h = tileH()
-        val tile = FrameLayout(context).apply {
+        val tile = Tile(context).apply {
             background = sdRoundedBg(Color.parseColor("#26FFFFFF"), 14 * density)
             outlineProvider = roundOutline(14f)
             clipToOutline = true
@@ -440,14 +569,15 @@ class SideDeckViewer(
             })
         }
         tile.addView(overlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        SideDeckMedia.loadThumb(context, handler, item, w, h) { bmp -> if (bmp != null) img.setImageBitmap(bmp) }
+        val token = renderToken
+        tile.loader = { startThumb(tile, item, token, w, h) { bmp -> img.setImageBitmap(bmp) } }
         return tile
     }
 
     private fun docTile(item: FileItem): FrameLayout {
         val w = tileW()
         val h = tileH()
-        val tile = FrameLayout(context).apply {
+        val tile = Tile(context).apply {
             background = sdRoundedBg(Color.parseColor("#33FFFFFF"), 14 * density)
             outlineProvider = roundOutline(14f)
             clipToOutline = true
@@ -497,9 +627,8 @@ class SideDeckViewer(
         // photos and videos show only the preview, no name bar
         if (!isVisualMedia) tile.addView(infoBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         tile.addView(overlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        SideDeckMedia.loadThumb(context, handler, item, w, h) { bmp ->
-            if (bmp != null) { img.setImageBitmap(bmp); badge.visibility = View.GONE }
-        }
+        val token = renderToken
+        tile.loader = { startThumb(tile, item, token, w, h) { bmp -> img.setImageBitmap(bmp); badge.visibility = View.GONE } }
         return tile
     }
 
@@ -511,6 +640,7 @@ class SideDeckViewer(
             setMargins(gap / 2, gap / 2, gap / 2, gap / 2)
         })
         registerItem(item, v)
+        scheduleVisibleLoad()
     }
 
     private fun registerItem(item: FileItem, v: View) {
@@ -589,7 +719,7 @@ class SideDeckViewer(
             }
             if (ok) {
                 dragStarted = true
-                onDragBegan()
+                onDragBegan(items)
             }
         }
     }
