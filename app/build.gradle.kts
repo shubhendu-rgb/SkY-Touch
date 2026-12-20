@@ -29,12 +29,14 @@ android {
   }
 
   signingConfigs {
+    // The release key comes from environment variables (GitHub secrets). The RELEASE_* names are the ones used by the
+    // GitHub workflow; the older names (KEYSTORE_PATH, STORE_PASSWORD, KEY_PASSWORD) still work on your own computer.
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      val keystorePath = System.getenv("KEYSTORE_FILE") ?: System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      storePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: System.getenv("STORE_PASSWORD")
+      keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "upload"
+      keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -50,12 +52,19 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      // Signed with your release key when there is one (password given and the keystore file is really there).
+      // Without it (a fork, or secrets not added yet) the build still works and is signed with the standard debug key,
+      // so it can be installed, but it is not your release signature.
+      val storePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: System.getenv("STORE_PASSWORD")
+      val keystoreFile = file(System.getenv("KEYSTORE_FILE") ?: System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
+      val hasReleaseKey = !storePassword.isNullOrBlank() && keystoreFile.exists() && keystoreFile.length() > 0
+      signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
     }
     debug {
       isMinifyEnabled = false
       isShrinkResources = false
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // debug.keystore is not in the repository (.gitignore), so on GitHub the standard debug key is used
+      signingConfig = if (file("${rootDir}/debug.keystore").exists()) signingConfigs.getByName("debugConfig") else signingConfigs.getByName("debug")
     }
   }
   compileOptions {

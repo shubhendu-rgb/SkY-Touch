@@ -17,3 +17,9 @@ local.properties
 .env
 debug.keystore
 .aistudio/
+
+# signing keys must never be committed (the GitHub workflow takes the release key from a secret)
+*.jks
+*.keystore
+.build-outputs/
+APK_DOWNLOAD/

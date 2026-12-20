@@ -731,6 +731,11 @@ class NotchAccessibilityService : AccessibilityService() {
                 updateOverlayVisibility()
             }
         }
+        // Side Deck drag and drop: remember the last normal app window, it is the share target when the
+        // foreground package is briefly one of our own overlays or the system UI.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.packageName?.toString()?.let { pkg -> if (isShareTarget(pkg)) lastRealAppPackage = pkg }
+        }
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
@@ -1292,6 +1297,7 @@ class NotchAccessibilityService : AccessibilityService() {
         autoClickEngine = null
         removeOverlay()
         removeSideDeckHandle()
+        sideDeckDragInProgress = false
         removeSideDeckPanel()
         
         try {
@@ -3131,6 +3137,8 @@ class NotchAccessibilityService : AccessibilityService() {
     }
 
     private fun removeSideDeckPanel() {
+        // A drag out of the deck is running: keep its window alive until endSideDeckMediaDrag() runs
+        if (sideDeckDragInProgress) return
         sideDeckPanelContainer?.let { root ->
             try {
                 windowManager.removeView(root)
@@ -3409,6 +3417,14 @@ class NotchAccessibilityService : AccessibilityService() {
     // Files being dragged out of the media viewer, and the app the deck was floating over when the drag began
     private var sideDeckDragItems: List<FileItem> = emptyList()
     private var sideDeckDragTargetPackage: String? = null
+    // True from the moment a drag leaves the deck until the system reports that it ended. While it is true the
+    // deck's 1-pixel window is never removed: without that window nobody is told the drag ended, and the
+    // "share with the app under your finger" fallback silently never ran.
+    private var sideDeckDragInProgress = false
+    private var sideDeckDragFinishHandled = true
+    private var lastRealAppPackage: String? = null
+    private var cachedHomePackage: String? = null
+    private var cachedHomePackageAt = 0L
 
     /**
      * A drag out of the media viewer started. The panel window is shrunk to 1 pixel so the apps underneath can
@@ -3419,17 +3435,18 @@ class NotchAccessibilityService : AccessibilityService() {
      */
     private fun onSideDeckMediaDragBegan(root: FrameLayout, items: List<FileItem>) {
         sideDeckDragItems = items
-        val foreground: String? = currentForegroundPackage
-        sideDeckDragTargetPackage = foreground?.takeIf { isShareTarget(it) }
-            ?: try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+        sideDeckDragInProgress = true
+        sideDeckDragFinishHandled = false
+        // The app the deck floats over is the best first guess for where the drop will land. Read it now,
+        // while the panel is still full screen.
+        sideDeckDragTargetPackage = listOfNotNull(
+            topAppWindowPackage(),
+            currentForegroundPackage,
+            lastRealAppPackage,
+            try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+        ).firstOrNull { isShareTarget(it) }
 
-        val lp = root.layoutParams as? WindowManager.LayoutParams ?: return
-        lp.width = 1
-        lp.height = 1
-        lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = 0
-        lp.y = 0
-        try { windowManager.updateViewLayout(root, lp) } catch (_: Exception) {}
+        // Listen for the end of the drag first, whatever happens to the window layout below
         root.setOnDragListener { _, event ->
             if (event.action == DragEvent.ACTION_DRAG_ENDED) {
                 // Read everything now: the event object is reused by the system after this callback
@@ -3442,10 +3459,19 @@ class NotchAccessibilityService : AccessibilityService() {
         }
         handler.removeCallbacks(sideDeckDragSafetyClose)
         handler.postDelayed(sideDeckDragSafetyClose, 60_000L)
+
+        val lp = root.layoutParams as? WindowManager.LayoutParams ?: return
+        lp.width = 1
+        lp.height = 1
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.x = 0
+        lp.y = 0
+        try { windowManager.updateViewLayout(root, lp) } catch (_: Exception) {}
     }
 
     private fun endSideDeckMediaDrag() {
         handler.removeCallbacks(sideDeckDragSafetyClose)
+        sideDeckDragInProgress = false
         if (sideDeckPanelContainer == null) return
         removeSideDeckPanel()
         restoreSideDeckHandle()
@@ -3453,18 +3479,24 @@ class NotchAccessibilityService : AccessibilityService() {
 
     /** The drag is over. If no app took the drop, share the files with the app they were dropped on. */
     private fun onSideDeckDragFinished(accepted: Boolean, x: Float, y: Float) {
+        if (sideDeckDragFinishHandled) return
+        sideDeckDragFinishHandled = true
         val items = sideDeckDragItems
         val deckOverPackage = sideDeckDragTargetPackage
         sideDeckDragItems = emptyList()
         sideDeckDragTargetPackage = null
+        Log.d(TAG, "Deck drag ended: accepted=$accepted at ($x, $y), files=${items.size}")
 
         if (!accepted && items.isNotEmpty()) {
             // The app under your finger has no drag-and-drop support for this screen (for example the WhatsApp
             // chat list): hand the files to it as a share, which opens its own "Send to" screen.
             // Tried in this order: the app window at the drop point, the top app window on screen, the app the
-            // deck was opened over. Shared BEFORE the panel is removed so our window is still alive.
-            val target = listOfNotNull(findDropTargetPackage(x, y), topAppWindowPackage(), deckOverPackage)
-                .firstOrNull { isShareTarget(it) }
+            // deck was opened over, the last normal app that was on screen. Shared BEFORE the panel is removed
+            // so our window is still alive.
+            val target = listOfNotNull(
+                findDropTargetPackage(x, y), topAppWindowPackage(), deckOverPackage, lastRealAppPackage
+            ).firstOrNull { isShareTarget(it) }
+            Log.d(TAG, "Deck drag: not accepted, share target = $target")
             if (target != null) {
                 shareFilesWithApp(target, items)
             } else {
@@ -3502,17 +3534,26 @@ class NotchAccessibilityService : AccessibilityService() {
         null
     }
 
+    /** The default launcher's package, cached for a while (asking the package manager on every event is slow). */
+    private fun homePackage(): String? {
+        val now = SystemClock.uptimeMillis()
+        if (cachedHomePackageAt == 0L || now - cachedHomePackageAt > 30_000L) {
+            cachedHomePackage = try {
+                packageManager.resolveActivity(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY
+                )?.activityInfo?.packageName
+            } catch (_: Exception) {
+                null
+            }
+            cachedHomePackageAt = now
+        }
+        return cachedHomePackage
+    }
+
     /** True for a normal app that can be a share target (not us, the launcher, the status bar or the keyboard). */
     private fun isShareTarget(pkg: String): Boolean {
         if (pkg.isEmpty() || pkg == packageName || isIgnorableOverlayPackage(pkg)) return false
-        val home = try {
-            packageManager.resolveActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY
-            )?.activityInfo?.packageName
-        } catch (_: Exception) {
-            null
-        }
-        return pkg != home
+        return pkg != homePackage()
     }
 
     /** Sends the dragged files to [pkg] the same way the system share sheet would. */
@@ -3533,17 +3574,34 @@ class NotchAccessibilityService : AccessibilityService() {
             uris.drop(1).forEach { c.addItem(ClipData.Item(it)) }
         }
         val single = uris.size == 1
-        val intent = Intent(if (single) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
-            if (single) putExtra(Intent.EXTRA_STREAM, uris[0])
-            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            setType(type)
-            setPackage(pkg)
-            clipData = clip
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        fun build(mimeType: String, targetPkg: String?) =
+            Intent(if (single) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+                if (single) putExtra(Intent.EXTRA_STREAM, uris[0])
+                else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                setType(mimeType)
+                if (targetPkg != null) setPackage(targetPkg)
+                clipData = clip
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+
+        // 1) straight to the app with the real file type, 2) the same with any type (some apps only list
+        // "*/*"), 3) the normal Android share sheet, so the files can still be sent somewhere.
+        val attempts = ArrayList<Intent>()
+        attempts.add(build(type, pkg))
+        if (type != "*/*") attempts.add(build("*/*", pkg))
+        for (attempt in attempts) {
+            try {
+                startActivity(attempt)
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "Share to $pkg failed: ${e.message}")
+            }
         }
         try {
-            startActivity(intent)
-        } catch (_: Exception) {
+            startActivity(
+                Intent.createChooser(build(type, null), "Send to").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
             Toast.makeText(this, "$label can't receive this file", Toast.LENGTH_SHORT).show()
         }
     }

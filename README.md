@@ -169,6 +169,29 @@ https://aistudio.google.com/u/2/apps/06b48d41-5d48-42f3-8d76-0b2960aa2e47?showAs
 
 The APK is created in `app/build/outputs/apk/debug/`. You can also open the folder in Android Studio and press **Run**.
 
+### 📦 Build the APK on GitHub
+
+No Android Studio needed: GitHub builds the APK for you.
+
+1. Put this project in a GitHub repository (branch `main`). The folder `.github/workflows` must be in it.
+2. **Debug APK (quick test):** open the **Actions** tab > **Android CI** > the latest run > **Artifacts** > `Android-APK`.
+3. **Release APK (signed):** add your signing key once as *secrets* (repository **Settings > Secrets and variables > Actions > New repository secret**):
+
+   | Secret | What it is |
+   |---|---|
+   | `RELEASE_KEYSTORE_BASE64` | your `.jks` key file, as base64 text |
+   | `RELEASE_STORE_PASSWORD` | the keystore password |
+   | `RELEASE_KEY_ALIAS` | the key alias |
+   | `RELEASE_KEY_PASSWORD` | the key password |
+
+   Then open **Actions > Build Signed Release APK > Run workflow**. The APK is in the run's **Artifacts** (`release-apk`).
+   To publish it, push a tag (for example `v8.8`): the APK is attached to a GitHub Release of that tag automatically.
+4. Without the secrets the workflow still works, but the APK is signed with the standard debug key (installable, not your release signature).
+   Updates only install over an older version when both were signed with the same key, so keep using the same key.
+
+Make a key (once, on a computer): `keytool -genkeypair -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`,
+then `base64 -w0 my-upload-key.jks` gives the text for `RELEASE_KEYSTORE_BASE64`. Never put the `.jks` file itself in the repository.
+
 | | |
 |---|---|
 | Package | `com.skytouch.sk` |

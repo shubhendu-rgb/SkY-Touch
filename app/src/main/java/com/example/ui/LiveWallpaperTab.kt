@@ -854,7 +854,6 @@ fun LiveWallpaperPreviewCard(
                                 AsyncImage(
                                     model = ImageRequest.Builder(context)
                                         .data(File(path))
-                                        .size(coil.size.Size.ORIGINAL)
                                         .crossfade(true)
                                         .build(),
                                     imageLoader = imageLoader,
@@ -2437,7 +2436,6 @@ fun FullscreenCropPinchScreen(
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(File(path))
-                                    .size(coil.size.Size.ORIGINAL)
                                     .crossfade(true)
                                     .build(),
                                 imageLoader = imageLoader,

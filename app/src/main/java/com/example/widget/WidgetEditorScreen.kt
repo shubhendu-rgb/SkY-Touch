@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -88,6 +89,10 @@ private val ComponentType.isText get() = when (this) {
 private val ComponentType.supportsOutline get() = isText || this == ComponentType.BACKGROUND || this == ComponentType.SHAPE
 private val ComponentType.supportsShadow get() = this != ComponentType.BACKGROUND && this != ComponentType.IMAGE
 
+private data class WidgetPreviewParams(
+    val layout: WidgetLayout, val wPx: Int, val hPx: Int, val dpScale: Float, val now: Long
+)
+
 /** Live preview of a layout, painted by the same renderer as the home-screen widget. */
 @Composable
 fun WidgetPreviewCanvas(layout: WidgetLayout, widthDp: Float, heightDp: Float, modifier: Modifier = Modifier) {
@@ -101,10 +106,23 @@ fun WidgetPreviewCanvas(layout: WidgetLayout, widthDp: Float, heightDp: Float, m
         val wPx = with(density) { maxWidth.toPx() }.roundToInt().coerceAtLeast(1)
         val hPx = with(density) { maxHeight.toPx() }.roundToInt().coerceAtLeast(1)
         // Drawn into a normal bitmap (exactly like the home-screen widget) so shadows and glow show up in the preview too.
-        val bmp = remember(layout, wPx, hPx, dpScale, now) {
-            WidgetRenderer.renderBitmap(context, layout, wPx, hPx, dpScale, now, placeholders = true)
+        // The drawing runs on a background thread, one at a time. While a slider is being dragged only the newest
+        // state is drawn (older ones are skipped), and the previous picture stays on screen meanwhile, so dragging
+        // never waits for the renderer.
+        val params = WidgetPreviewParams(layout, wPx, hPx, dpScale, now)
+        val latestParams by rememberUpdatedState(params)
+        var bmp by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        LaunchedEffect(Unit) {
+            snapshotFlow { latestParams }
+                .conflate()
+                .collect { p ->
+                    bmp = withContext(Dispatchers.Default) {
+                        WidgetRenderer.renderBitmap(context, p.layout, p.wPx, p.hPx, p.dpScale, p.now, placeholders = true)
+                            .asImageBitmap()
+                    }
+                }
         }
-        Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
+        bmp?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
     }
 }
 

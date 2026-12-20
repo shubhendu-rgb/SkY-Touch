@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -116,17 +117,24 @@ class MainActivity : ComponentActivity() {
         targetScreenState.value = parseScreenFromIntent(intent)
         db = AppDatabase.getDatabase(this)
         repository = NotchRepository(db)
-        OtpNotificationHelper.createNotificationChannel(this)
         com.example.service.audio.EqualizerController.init(this)
-        com.example.service.audio.EqualizerController.ensureService(this)
         NotchAreas.init(this)
+        // These are not needed to draw the first screen, so they run right after it instead of before it
+        lifecycleScope.launch {
+            delay(250L)
+            OtpNotificationHelper.createNotificationChannel(applicationContext)
+            com.example.service.audio.EqualizerController.ensureService(applicationContext)
+        }
 
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT), navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         val prefs = getSharedPreferences("theme_prefs", Context.MODE_PRIVATE)
 
         // Night Battery Saver is ON by default (11:00 PM - 6:00 AM): make sure its start / end alarm exists
         // even before the user opens that screen or the accessibility service runs.
-        try { com.example.util.NightSaver.sync(applicationContext) } catch (_: Throwable) {}
+        lifecycleScope.launch {
+            delay(400L)
+            try { com.example.util.NightSaver.sync(applicationContext) } catch (_: Throwable) {}
+        }
 
         // Warm the app/shortcut caches in the background so pickers and popups open instantly
         lifecycleScope.launch(Dispatchers.IO) {
@@ -362,14 +370,23 @@ fun MainContentScreen(
             }
         }
         
-        while (true) {
-            val running = NotchAccessibilityService.isRunning
-            val perm = withContext(Dispatchers.IO) {
-                isAccessibilityServiceEnabled(context, NotchAccessibilityService::class.java)
+        // Only check while the app is on screen: the old loop kept waking up every 2 seconds in the background too
+        suspend fun checkServiceLoop() {
+            while (true) {
+                val running = NotchAccessibilityService.isRunning
+                val perm = withContext(Dispatchers.IO) {
+                    isAccessibilityServiceEnabled(context, NotchAccessibilityService::class.java)
+                }
+                if (isServiceRunning != running) isServiceRunning = running
+                if (isPermissionEnabled != perm) isPermissionEnabled = perm
+                delay(2000)
             }
-            if (isServiceRunning != running) isServiceRunning = running
-            if (isPermissionEnabled != perm) isPermissionEnabled = perm
-            delay(2000)
+        }
+        val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
+        if (lifecycleOwner != null) {
+            lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { checkServiceLoop() }
+        } else {
+            checkServiceLoop()
         }
     }
 
