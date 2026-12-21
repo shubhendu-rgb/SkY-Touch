@@ -249,3 +249,9 @@ Made with ❤️ for people who love their phone's little extras.
 </div>
 
 Ai Text Assistant credit -@swiftslate
+
+## Google Drive backup
+
+Backup & Restore has a Google Drive switch that saves all settings to a hidden app folder in the user's own Drive and
+re-saves them automatically after any change. It needs a one-time Google Cloud setup: see
+[DRIVE_BACKUP_SETUP.md](DRIVE_BACKUP_SETUP.md).
