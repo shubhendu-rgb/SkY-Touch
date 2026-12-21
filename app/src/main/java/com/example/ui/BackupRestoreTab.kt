@@ -160,11 +160,6 @@ fun BackupRestoreTab(
         }
 
         item {
-            // Google Drive backup (automatic)
-            DriveBackupCard()
-        }
-
-        item {
             // Export Card
             Card(
                 shape = RoundedCornerShape(24.dp),
