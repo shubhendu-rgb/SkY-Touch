@@ -6,8 +6,6 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!-- The Google Drive backup switch must be turned on again on a new phone (Google permission is per device) -->
-    <exclude domain="sharedpref" path="drive_backup_prefs.xml"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>
