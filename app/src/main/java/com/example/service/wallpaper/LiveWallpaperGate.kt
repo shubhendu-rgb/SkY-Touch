@@ -52,6 +52,11 @@ object LiveWallpaperGate {
     /** Called by the accessibility service on every window change. [ignorable] = status bar, keyboard... */
     fun onForegroundPackage(context: Context, pkg: String, ignorable: Boolean) {
         if (pkg.isEmpty() || ignorable) return
+        // Live wallpaper not running: no tracking work at all
+        if (SkyLiveWallpaperService.activeEngines.isEmpty()) {
+            launcherForeground = true
+            return
+        }
         val launcher = isLauncher(context, pkg)
         if (launcher != launcherForeground) {
             launcherForeground = launcher

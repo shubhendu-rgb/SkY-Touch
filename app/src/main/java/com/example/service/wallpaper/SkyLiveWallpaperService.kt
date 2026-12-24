@@ -66,6 +66,22 @@ class SkyLiveWallpaperService : WallpaperService() {
         return engine
     }
 
+    // Waits a moment so Android has updated which wallpaper is set, then starts or cancels the changer
+    private fun syncChanger(justSet: Boolean) {
+        val app = applicationContext
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (justSet) {
+                // an overdue change must not replace the wallpaper the moment it is set
+                val interval = LiveWallpaperManager.getAutoChangeInterval(app) * 60_000L
+                val now = System.currentTimeMillis()
+                if (now - LiveWallpaperManager.getLastAutoChangeTime(app) > interval) {
+                    LiveWallpaperManager.setLastAutoChangeTime(app, now)
+                }
+            }
+            LiveWallpaperWorker.scheduleWork(app)
+        }, 3000L)
+    }
+
     inner class LiveWallpaperEngine : Engine(), SharedPreferences.OnSharedPreferenceChangeListener {
 
         private val handler = Handler(Looper.getMainLooper())
@@ -450,6 +466,7 @@ class SkyLiveWallpaperService : WallpaperService() {
             } catch (_: Exception) {}
             loadConfig()
             registerAudioWatcher()
+            if (!isPreview) syncChanger(justSet = true)
         }
 
         override fun onDestroy() {
@@ -463,6 +480,7 @@ class SkyLiveWallpaperService : WallpaperService() {
             stopAll()
             glRenderer?.release()
             glRenderer = null
+            if (!isPreview) syncChanger(justSet = false)
         }
 
         override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {

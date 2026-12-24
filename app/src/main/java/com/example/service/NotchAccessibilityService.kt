@@ -619,6 +619,7 @@ class NotchAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        watchCalls(true)
         isRunning = true
         instance = this
         Log.d(TAG, "Service Connected")
@@ -1273,6 +1274,7 @@ class NotchAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        watchCalls(false)
         super.onDestroy()
         GameMode.active = false
         com.example.service.wallpaper.LiveWallpaperGate.reset()
@@ -1437,7 +1439,7 @@ class NotchAccessibilityService : AccessibilityService() {
     }
 
     private fun handleGestureTouchEvent(area: NotchArea, event: MotionEvent): Boolean {
-        if (isOverlayHidden) {
+        if (isOverlayHidden || inPhoneCall()) {
             return false
         }
         val view = area.view ?: return false
@@ -2444,10 +2446,22 @@ class NotchAccessibilityService : AccessibilityService() {
             floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f)
         }
 
-        val drawable = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
+        fun tint(a: Int, c: Int = baseColor) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
+        // Frosted glass: see-through tint, bright top, thin light rim and a gloss streak
+        val body = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(tint(alphaInt * 45 / 100 + 50, Color.WHITE), tint(alphaInt * 45 / 100), tint(alphaInt * 65 / 100))
+        ).apply {
             cornerRadii = radii
-            setColor(colorWithAlpha)
+            setStroke(density.toInt().coerceAtLeast(1), Color.argb(150, 255, 255, 255))
+        }
+        val gloss = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(170, 255, 255, 255), Color.argb(20, 255, 255, 255))
+        ).apply { cornerRadius = widthPx.toFloat() }
+        val drawable = android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply {
+            val inset = (2 * density).toInt()
+            setLayerInset(1, inset, inset * 3, (widthPx - inset - widthPx / 4).coerceAtLeast(0), inset * 3)
         }
         innerView.background = drawable
     }
@@ -4001,6 +4015,25 @@ class NotchAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var isOverlayHidden = false
+
+    // Cellular or internet (VoIP) call. Needs no permission.
+    private fun inPhoneCall(): Boolean {
+        val mode = (getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+    }
+
+    private var callModeListener: Any? = null
+
+    private fun watchCalls(on: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        (callModeListener as? AudioManager.OnModeChangedListener)?.let { am.removeOnModeChangedListener(it) }
+        callModeListener = null
+        if (!on) return
+        val listener = AudioManager.OnModeChangedListener { updateOverlayVisibility() }
+        am.addOnModeChangedListener(mainExecutor, listener)
+        callModeListener = listener
+    }
     private var cachedExcludedSet: Set<String>? = null
     private var lastExcludedPrefsCheckTime = 0L
 
@@ -4057,7 +4090,7 @@ class NotchAccessibilityService : AccessibilityService() {
     }
 
     private fun applyOverlayVisibility() {
-        val isExcluded = isForegroundAppExcluded() || isCurrentWindowFullScreen() || !notchMasterEnabled || notchSuspended()
+        val isExcluded = isForegroundAppExcluded() || isCurrentWindowFullScreen() || !notchMasterEnabled || notchSuspended() || inPhoneCall()
         isOverlayHidden = isExcluded
         handler.post {
             try {

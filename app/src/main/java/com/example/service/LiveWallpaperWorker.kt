@@ -17,7 +17,7 @@ class LiveWallpaperWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            if (DefaultWallpaperManager.isPaused(applicationContext)) return@withContext Result.success()
+            if (DefaultWallpaperManager.isPaused(applicationContext) || !com.example.service.wallpaper.LiveWallpaperWorker.isInUse(applicationContext)) return@withContext Result.success()
             if (LiveWallpaperManager.isAutoChangeEnabled(applicationContext)) {
                 val nextConfig: LiveWallpaperConfig = LiveWallpaperManager.cycleNextLiveWallpaper(applicationContext)
                 LiveWallpaperManager.setLastAutoChangeTime(applicationContext, System.currentTimeMillis())

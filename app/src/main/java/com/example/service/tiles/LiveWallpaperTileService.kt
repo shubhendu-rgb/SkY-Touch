@@ -19,7 +19,7 @@ class LiveWallpaperTileService : TileService() {
         super.onStartListening()
         val tile = qsTile ?: return
         val activeConfig = LiveWallpaperManager.getActiveConfig(applicationContext)
-        tile.state = Tile.STATE_ACTIVE
+        tile.state = if (com.example.service.wallpaper.LiveWallpaperWorker.isInUse(applicationContext)) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "Live Wallpaper"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = activeConfig.title

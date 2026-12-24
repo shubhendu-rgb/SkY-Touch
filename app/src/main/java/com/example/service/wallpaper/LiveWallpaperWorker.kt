@@ -16,7 +16,7 @@ class LiveWallpaperWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            if (DefaultWallpaperManager.isPaused(context)) return@withContext Result.success()
+            if (DefaultWallpaperManager.isPaused(context) || !isInUse(context)) return@withContext Result.success()
             if (!LiveWallpaperManager.isAutoChangeEnabled(context)) {
                 return@withContext Result.failure()
             }
@@ -52,6 +52,16 @@ class LiveWallpaperWorker(
     }
 
     companion object {
+        /** True only while Sky's live wallpaper is really set (home or lock). */
+        fun isInUse(context: Context): Boolean = try {
+            val wm = android.app.WallpaperManager.getInstance(context)
+            wm.wallpaperInfo?.packageName == context.packageName ||
+                (android.os.Build.VERSION.SDK_INT >= 34 &&
+                    wm.getWallpaperInfo(android.app.WallpaperManager.FLAG_LOCK)?.packageName == context.packageName)
+        } catch (_: Exception) {
+            true
+        }
+
         const val WORK_NAME = "LiveWallpaperAutoChangeWork"
 
         fun scheduleWork(context: Context, minDelayMs: Long = 0L) {
@@ -59,7 +69,7 @@ class LiveWallpaperWorker(
             val isEnabled = LiveWallpaperManager.isAutoChangeEnabled(context)
 
             // Changer switched off or Night Battery Saver active: keep nothing scheduled
-            if (!isEnabled || DefaultWallpaperManager.isPaused(context) ||
+            if (!isEnabled || !isInUse(context) || DefaultWallpaperManager.isPaused(context) ||
                 com.example.util.NightSaver.shouldStop(context, com.example.util.NightItem.LIVE_WALLPAPER_CHANGER)) {
                 workManager.cancelUniqueWork(WORK_NAME)
                 return
