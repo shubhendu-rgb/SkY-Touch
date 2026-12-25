@@ -2446,22 +2446,10 @@ class NotchAccessibilityService : AccessibilityService() {
             floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f)
         }
 
-        fun tint(a: Int, c: Int = baseColor) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
-        // Frosted glass: see-through tint, bright top, thin light rim and a gloss streak
-        val body = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(tint(alphaInt * 45 / 100 + 50, Color.WHITE), tint(alphaInt * 45 / 100), tint(alphaInt * 65 / 100))
-        ).apply {
+        val drawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
             cornerRadii = radii
-            setStroke(density.toInt().coerceAtLeast(1), Color.argb(150, 255, 255, 255))
-        }
-        val gloss = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(170, 255, 255, 255), Color.argb(20, 255, 255, 255))
-        ).apply { cornerRadius = widthPx.toFloat() }
-        val drawable = android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply {
-            val inset = (2 * density).toInt()
-            setLayerInset(1, inset, inset * 3, (widthPx - inset - widthPx / 4).coerceAtLeast(0), inset * 3)
+            setColor(colorWithAlpha)
         }
         innerView.background = drawable
     }
@@ -2555,10 +2543,12 @@ class NotchAccessibilityService : AccessibilityService() {
             val dockBg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = sideDeckConfig.deckRoundnessDp * density
-                setColor(Color.parseColor("#E012121D"))
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(Color.parseColor("#B34A4A62"), Color.parseColor("#8012121D"), Color.parseColor("#A61C1C30"))
+                setStroke(density.toInt().coerceAtLeast(1), Color.parseColor("#66FFFFFF"))
             }
             background = dockBg
-            elevation = 20f * density
+            elevation = 0f // a shadow would show through the glass
             // Vertical padding of the apps deck lives inside the scrolling list, so icons that scroll out of the
             // deck are cut by the rounded corners (same radius as the deck) instead of by a straight line.
             val vPad = if (mediaMode) (14 * density).toInt() else 0

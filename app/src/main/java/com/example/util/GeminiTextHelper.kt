@@ -38,10 +38,9 @@ object GeminiTextHelper {
     fun resolveModelName(rawModel: String?): String {
         val model = rawModel?.trim().orEmpty()
         return when {
-            model.isBlank() -> "gemini-2.5-flash"
-            model.startsWith("gemini-1.5") || 
-            model.startsWith("gemini-2.0") || 
-            model == "gemini-pro" -> "gemini-2.5-flash"
+            model.isBlank() || model.startsWith("gemini-1.5") || model.startsWith("gemini-2.0") ||
+                model.startsWith("gemini-2.5-flash") || model == "gemini-3.1-flash-lite-preview" -> "gemini-3.5-flash-lite"
+            model == "gemini-pro" || model == "gemini-2.5-pro" || model == "gemini-3.5-flash" -> "gemini-3.8-flash"
             else -> model
         }
     }
@@ -244,7 +243,7 @@ object GeminiTextHelper {
                     "Access Denied (Permission Denied):\nThe Generative Language API is disabled or caller identity is missing. Ensure the Google Generative Language API is enabled in your Google Cloud Console."
                 }
                 message.contains("Resource has been exhausted", ignoreCase = true) || responseCode == 429 -> {
-                    "Rate Limit Exceeded: Model quota reached. Please try again in a few moments or switch model version to gemini-2.5-flash."
+                    "Rate Limit Exceeded: Model quota reached. Please try again in a few moments or switch to gemini-3.5-flash-lite."
                 }
                 else -> message
             }
@@ -326,7 +325,10 @@ object GeminiTextHelper {
                 return@withContext Result.failure(Exception("Empty content received from Gemini."))
             }
 
-            val generatedText = parts.getJSONObject(0).optString("text", "").trim()
+            // newer models can split the reply into parts; skip any "thought" ones
+            val generatedText = (0 until parts.length()).map { parts.getJSONObject(it) }
+                .filter { !it.optBoolean("thought") }
+                .joinToString("") { it.optString("text", "") }.trim()
             if (generatedText.isEmpty()) {
                 return@withContext Result.failure(Exception("Received blank response from Gemini."))
             }
@@ -340,7 +342,7 @@ object GeminiTextHelper {
 
     suspend fun testApiKey(
         apiKey: String,
-        modelName: String = "gemini-2.5-flash",
+        modelName: String = "gemini-3.5-flash-lite",
         context: Context? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val credential = parseCredential(apiKey)

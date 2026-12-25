@@ -238,7 +238,7 @@ object BackupHelper {
                     id = 1,
                     enabled = assistantJson.optBoolean("enabled", true),
                     apiKey = assistantJson.optString("apiKey", ""),
-                    modelName = assistantJson.optString("modelName", "gemini-3.5-flash"),
+                    modelName = assistantJson.optString("modelName", "gemini-3.5-flash-lite"),
                     triggerPrefix = assistantJson.optString("triggerPrefix", "?"),
                     hapticFeedback = assistantJson.optBoolean("hapticFeedback", true),
                     showOverlayPill = assistantJson.optBoolean("showOverlayPill", true),

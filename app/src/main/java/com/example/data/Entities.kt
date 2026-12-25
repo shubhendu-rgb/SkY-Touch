@@ -91,7 +91,7 @@ data class TextAssistantConfigEntity(
     @PrimaryKey val id: Int = 1,
     val enabled: Boolean = false,
     val apiKey: String = "", // User provided Gemini API key
-    val modelName: String = "gemini-3.5-flash", // Selected Gemini model
+    val modelName: String = "gemini-3.5-flash-lite", // Selected Gemini model
     val triggerPrefix: String = "?", // e.g. '?', '!', '/', '#'
     val hapticFeedback: Boolean = true,
     val showOverlayPill: Boolean = true,

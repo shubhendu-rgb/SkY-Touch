@@ -1650,6 +1650,34 @@ fun AutoChangeLiveWallpaperCard(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            var folderUri by remember { mutableStateOf(LiveWallpaperManager.getFolderUri(context)) }
+            val folderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+            ) { uri ->
+                if (uri != null) {
+                    try {
+                        context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: Exception) {}
+                    LiveWallpaperManager.setFolderUri(context, uri.toString())
+                    folderUri = uri.toString()
+                    scope.launch {
+                        val cfg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            LiveWallpaperManager.cycleNextLiveWallpaper(context)
+                        }
+                        onActiveConfigChanged(cfg)
+                    }
+                }
+            }
+            androidx.compose.material3.OutlinedButton(onClick = { folderPicker.launch(null) }) {
+                Text(if (folderUri == null) "Use a folder (videos / GIFs)" else "Change folder", color = Color.White)
+            }
+            folderUri?.let { chosen ->
+                Text("Folder: " + android.net.Uri.decode(chosen).substringAfterLast(':'), color = Color.White)
+                androidx.compose.material3.TextButton(onClick = {
+                    LiveWallpaperManager.setFolderUri(context, null)
+                    folderUri = null
+                }) { Text("Stop using folder") }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

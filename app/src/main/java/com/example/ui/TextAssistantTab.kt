@@ -542,12 +542,14 @@ fun TextAssistantTab(
                     // Model Selection Dropdown
                     var expandedModelDropdown by remember { mutableStateOf(false) }
                     val availableModels = listOf(
-                        "gemini-2.5-flash",
+                        "gemini-3.5-flash-lite",
+                        "gemini-3.8-flash",
+                        "gemini-3.1-flash-lite",
                         "gemini-flash-latest",
-                        "gemini-3.5-flash",
-                        "gemini-2.5-pro",
                         "gemini-3.1-pro-preview",
-                        "gemini-3.1-flash-lite-preview"
+                        "gemini-4-hydrogen",
+                        "gemini-4-neon",
+                        "gemini-4-carbon"
                     )
 
                     ExposedDropdownMenuBox(
@@ -555,7 +557,7 @@ fun TextAssistantTab(
                         onExpandedChange = { expandedModelDropdown = !expandedModelDropdown }
                     ) {
                         OutlinedTextField(
-                            value = config.modelName,
+                            value = GeminiTextHelper.resolveModelName(config.modelName),
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Model Version") },

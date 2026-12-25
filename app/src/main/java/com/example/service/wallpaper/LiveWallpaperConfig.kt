@@ -294,6 +294,54 @@ object LiveWallpaperManager {
     /**
      * Returns all available wallpapers to cycle through (saved user media + built-in presets).
      */
+    private fun folderPrefs(context: Context) = context.getSharedPreferences("sky_live_folder", Context.MODE_PRIVATE)
+
+    fun getFolderUri(context: Context): String? = folderPrefs(context).getString("uri", null)
+
+    fun setFolderUri(context: Context, uri: String?) {
+        folderPrefs(context).edit().putString("uri", uri).remove("last").apply()
+    }
+
+    /** Next video / GIF of the chosen folder. Only the one in use is copied into the app. */
+    private fun nextFromFolder(context: Context, direction: String): LiveWallpaperConfig? {
+        val tree = android.net.Uri.parse(getFolderUri(context) ?: return null)
+        return try {
+            val doc = android.provider.DocumentsContract.getTreeDocumentId(tree)
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc)
+            val items = mutableListOf<Triple<String, String, String>>() // id, name, mime
+            context.contentResolver.query(children, arrayOf("document_id", "_display_name", "mime_type"), null, null, null)?.use {
+                while (it.moveToNext()) {
+                    val mime = it.getString(2) ?: ""
+                    if (mime.startsWith("video/") || mime == "image/gif") items.add(Triple(it.getString(0), it.getString(1) ?: "Wallpaper", mime))
+                }
+            }
+            if (items.isEmpty()) return null
+            items.sortBy { it.second.lowercase(Locale.ROOT) }
+            val current = items.indexOfFirst { it.first == folderPrefs(context).getString("last", null) }
+            val index = when (direction.uppercase(Locale.ROOT)) {
+                "RANDOM" -> items.indices.filter { it != current }.randomOrNull() ?: 0
+                "PREV", "PREVIOUS" -> if (current > 0) current - 1 else items.size - 1
+                else -> (current + 1) % items.size
+            }
+            val (id, name, mime) = items[index]
+            val isVideo = mime.startsWith("video/")
+            val dir = File(context.filesDir, LIVE_DIR_NAME).apply { mkdirs() }
+            val target = File(dir, "folder_${System.currentTimeMillis()}" + if (isVideo) ".mp4" else ".gif")
+            val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
+            context.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(target).use { input.copyTo(it) } } ?: return null
+            dir.listFiles()?.filter { it.name.startsWith("folder_") && it != target }?.forEach { it.delete() }
+            folderPrefs(context).edit().putString("last", id).apply()
+            LiveWallpaperConfig(
+                id = "folder_item",
+                title = name.substringBeforeLast('.'),
+                mediaType = if (isVideo) LiveMediaType.VIDEO else LiveMediaType.GIF,
+                mediaPath = target.absolutePath
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun getAvailableWallpapers(context: Context): List<LiveWallpaperConfig> {
         val saved = getSavedList(context).toMutableList()
         val defaultPresets = listOf(
@@ -353,6 +401,7 @@ object LiveWallpaperManager {
     fun cycleLiveWallpaper(context: Context, direction: String = "NEXT"): LiveWallpaperConfig {
         // "Pause all wallpapers" is on: keep whatever is active, never switch automatically
         if (DefaultWallpaperManager.isPaused(context)) return getActiveConfig(context)
+        nextFromFolder(context, direction)?.let { saveActiveConfig(context, it); return it }
         val available = getAvailableWallpapers(context)
         if (available.isEmpty()) {
             val fallback = LiveWallpaperConfig()
